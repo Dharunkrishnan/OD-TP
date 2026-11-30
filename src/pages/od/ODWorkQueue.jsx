@@ -35,6 +35,8 @@ import {
   UserRound,
   Car,
   ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
   Check,
   StickyNote,
   Eye,
@@ -224,9 +226,7 @@ function FlagDot({ text }) {
 // Opens a styled menu (✓ on the current choice, claim count per option, ↑ ↓ Enter Esc).
 // Width of the Actions column (view + edit icons) – always shown, never moved out
 const ACTIONS_W = 104;
-// table viewport: header + about 9 rows; sticky edge shadows so the fixed columns read as separate
-const ROW_H = 41;
-const HEAD_H = 34;
+// 9 claims per page; sticky edge shadows so the fixed columns read as separate
 const VISIBLE_ROWS = 9;
 const STICK_L = "after:pointer-events-none after:absolute after:inset-y-0 after:-right-2 after:w-2 after:bg-gradient-to-r after:from-slate-900/[0.06] after:to-transparent";
 const STICK_R = "before:pointer-events-none before:absolute before:inset-y-0 before:-left-2 before:w-2 before:bg-gradient-to-l before:from-slate-900/[0.06] before:to-transparent";
@@ -405,7 +405,7 @@ export default function ODWorkQueue() {
   const [loss, setLoss] = useState("");
   const [sort, setSort] = useState("priority");
   const [colSort, setColSort] = useState({ key: "", dir: "" }); // header sort; overrides the Sort menu while set
-  const [, setPage] = useState(1); // kept so filter changes still reset scroll-related state
+  const [page, setPage] = useState(1);
   const [toast, setToast] = useState("");
 
   const [drawer, setDrawer] = useState(() => (params.get("alerts") ? "alerts" : null)); // null | "diary" | "alerts" (bell → ?alerts=1)
@@ -615,7 +615,10 @@ export default function ODWorkQueue() {
     };
   }, [bucketRows, tab, q, stage, pending, loss]);
 
-  const rows = filtered; // every claim in one list – the table scrolls (about 9 rows in view)
+  // 9 claims per page; Claim no and Actions stay fixed while the columns between scroll sideways
+  const pages = Math.max(1, Math.ceil(filtered.length / VISIBLE_ROWS));
+  const curPage = Math.min(page, pages);
+  const rows = filtered.slice((curPage - 1) * VISIBLE_ROWS, curPage * VISIBLE_ROWS);
   const anyFilter = q || tab !== "all" || stage || pending || loss;
 
   function applySearch(text) {
@@ -990,7 +993,7 @@ export default function ODWorkQueue() {
 
           {/* Table – one value per column; claim no stays visible when scrolling sideways */}
           {/* about 9 rows in view; header, Claim no and Actions stay put while the rest scrolls */}
-          <div ref={tableBox} tabIndex={0} aria-label="Claims – scroll for more rows and columns" className="relative overflow-auto overscroll-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600/40" style={{ maxHeight: ROW_H * VISIBLE_ROWS + HEAD_H }}>
+          <div ref={tableBox} tabIndex={0} aria-label="Claims – scroll sideways for more columns" className="relative overflow-auto overscroll-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600/40" >
             <table className="table-fixed border-separate border-spacing-0 text-left text-[12px]" style={{ width: tableW }}>
               <colgroup>
                 {cols.map((c) => (
@@ -1103,13 +1106,43 @@ export default function ODWorkQueue() {
             )}
           </div>
 
-          {/* Count – every claim is in the list above; scroll to see them all */}
-          <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-3 py-1.5 text-[12px] text-slate-500">
+          {/* Pagination – 9 claims per page */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-1.5 text-[12px] text-slate-500">
             <span>
-              {filtered.length === 0 ? "0 claims" : `${filtered.length} claim${filtered.length === 1 ? "" : "s"}`}
-              {filtered.length > VISIBLE_ROWS && " · scroll for more"}
+              {filtered.length === 0 ? "0 claims" : `${(curPage - 1) * VISIBLE_ROWS + 1}–${Math.min(curPage * VISIBLE_ROWS, filtered.length)} of ${filtered.length} claims`}
             </span>
-            <span className="hidden sm:inline">Claim no and Actions stay in place while you scroll</span>
+            <nav aria-label="Pages" className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPage(Math.max(1, curPage - 1))}
+                disabled={curPage === 1}
+                aria-label="Previous page"
+                className="flex h-7 items-center gap-1 rounded-md border border-slate-300 px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous
+              </button>
+              {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setPage(n)}
+                  aria-current={n === curPage ? "page" : undefined}
+                  aria-label={`Page ${n}`}
+                  className={`h-7 min-w-7 rounded-md px-2 text-[12px] font-medium ${n === curPage ? "bg-[#0B1F3A] text-white" : "border border-slate-300 text-slate-700 hover:bg-slate-50"}`}
+                >
+                  {n}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setPage(Math.min(pages, curPage + 1))}
+                disabled={curPage === pages}
+                aria-label="Next page"
+                className="flex h-7 items-center gap-1 rounded-md border border-slate-300 px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                Next <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </nav>
           </div>
           </>
           )}
