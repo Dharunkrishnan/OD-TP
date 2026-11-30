@@ -42,6 +42,9 @@ import {
   Eye,
   FilePen,
   ListFilter,
+  ArrowUp,
+  ArrowDown,
+  ChevronsUpDown,
 } from "lucide-react";
 import ODShell from "../../components/layout/ODShell";
 import { WORK_QUEUE, DIARY, ALERTS } from "../../data/odHandlerMock";
@@ -135,14 +138,16 @@ const COLUMNS = [
   { key: "pendingWith", label: "Pending with", w: 122, min: 114 },
   { key: "sla", label: "SLA", w: 118, min: 114 },
   { key: "due", label: "Due", w: 82, min: 80 },
-  { key: "regDate", label: "Registered date", w: 114, min: 112 },
-  { key: "age", label: "Age", w: 46, min: 46, right: true },
-  { key: "reserve", label: "Reserve", w: 84, min: 80, right: true },
+  { key: "regDate", label: "Registered date", w: 140, min: 138, num: (r) => r.regDate },
+  { key: "age", label: "Age", w: 58, min: 58, right: true, num: (r) => r.ageDays },
+  { key: "reserve", label: "Reserve", w: 94, min: 90, right: true, num: (r) => r.reserve },
   { key: "nextAction", label: "Next action", w: 260, min: 118 },
   { key: "vehicle", label: "Make / model", w: 170, min: 150 },
   { key: "lossType", label: "Loss type", w: 120, min: 120 },
-  { key: "lossDate", label: "Loss date", w: 74, min: 74 },
+  { key: "lossDate", label: "Loss date", w: 92, min: 90, num: (r) => r.lossDate },
 ];
+// Column sort on number / date columns: normal (the Sort menu) → low to high → high to low → normal
+const NEXT_DIR = { "": "asc", asc: "desc", desc: "" };
 const COLS_KEY = "smartclaims-wq-hidden-cols-v3";
 
 /* Follow-up due date for each claim, worked out from the SLA time left (relative to today's real date).
@@ -396,6 +401,7 @@ export default function ODWorkQueue() {
   const [pending, setPending] = useState("");
   const [loss, setLoss] = useState("");
   const [sort, setSort] = useState("priority");
+  const [colSort, setColSort] = useState({ key: "", dir: "" }); // header sort; overrides the Sort menu while set
   const [page, setPage] = useState(1);
   const [toast, setToast] = useState("");
 
@@ -576,8 +582,17 @@ export default function ODWorkQueue() {
       reserve: (a, b) => b.reserve - a.reserve,
       due: (a, b) => dueInfo(a).at - dueInfo(b).at || SLA_RANK[a.sla.status] - SLA_RANK[b.sla.status],
     }[sort];
+    const col = colSort.dir && COLUMNS.find((c) => c.key === colSort.key);
+    if (col) {
+      const sign = colSort.dir === "asc" ? 1 : -1;
+      return [...list].sort((a, b) => {
+        const x = col.num(a);
+        const y = col.num(b);
+        return (x < y ? -1 : x > y ? 1 : 0) * sign || by(a, b);
+      });
+    }
     return [...list].sort(by);
-  }, [bucketRows, tab, q, stage, pending, loss, sort]);
+  }, [bucketRows, tab, q, stage, pending, loss, sort, colSort]);
 
   // Claim counts shown in each filter menu: what you would get by picking that option
   const optionCounts = useMemo(() => {
@@ -835,7 +850,7 @@ export default function ODWorkQueue() {
                   type="button"
                   aria-selected={on}
                   onClick={() => setBucket(b.key)}
-                  className={`relative flex min-w-0 flex-none items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left transition lg:flex-auto ${
+                  className={`relative flex min-w-0 flex-none items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition lg:flex-auto ${
                     on ? "border-teal-600 bg-white shadow-sm ring-1 ring-teal-600/20" : "border-transparent hover:border-slate-200 hover:bg-white"
                   }`}
                 >
@@ -847,13 +862,7 @@ export default function ODWorkQueue() {
                     {b.key === "all" ? <Layers className="h-3.5 w-3.5" aria-hidden="true" /> : i}
                   </span>
                   <span className="min-w-0 flex-1 leading-tight">
-                    <span className={`block truncate text-[12.5px] font-semibold ${on ? "text-teal-900" : "text-slate-700"}`}>{b.label}</span>
-                    <span className="block truncate text-[11px] text-slate-500">
-                      {st.breach > 0 && <span className="font-semibold text-red-700">{st.breach} breached</span>}
-                      {st.breach > 0 && st.risk > 0 && <span className="text-slate-300"> · </span>}
-                      {st.risk > 0 && <span className="font-semibold text-amber-700">{st.risk} at risk</span>}
-                      {!st.breach && !st.risk && "On track"}
-                    </span>
+                    <span className={`block truncate text-[13px] font-semibold ${on ? "text-teal-900" : "text-slate-700"}`}>{b.label}</span>
                   </span>
                   <span
                     className={`flex-none rounded-full px-2 text-[12px] font-bold leading-5 ${on ? "bg-teal-700 text-white" : "bg-white text-slate-700 ring-1 ring-inset ring-slate-200"}`}
@@ -897,11 +906,50 @@ export default function ODWorkQueue() {
             )}
 
             <div className="ml-auto flex items-center gap-2">
+              {/* SLA notice for the selected stage card – click to show just those claims */}
+              {(() => {
+                const st = bucketStats[bucket];
+                const name = BUCKETS.find((b) => b.key === bucket)?.label;
+                if (!st.breach && !st.risk)
+                  return (
+                    <span className="flex h-8 items-center gap-1.5 rounded-full bg-emerald-50 px-3 text-[12px] font-semibold text-emerald-800" title={`${name}: no claim breached or at risk`}>
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> All on track
+                    </span>
+                  );
+                return (
+                  <span className="flex items-center gap-1.5" aria-label={`${name}: ${st.breach} breached, ${st.risk} at risk`}>
+                    {st.breach > 0 && (
+                      <button
+                        type="button"
+                        aria-pressed={tab === "breach"}
+                        onClick={() => { setTab(tab === "breach" ? "all" : "breach"); setPage(1); }}
+                        title={`${name} – show only SLA breached`}
+                        className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ring-1 ring-inset ${tab === "breach" ? "bg-red-700 text-white ring-red-700" : "bg-red-50 text-red-800 ring-red-200 hover:ring-red-400"}`}
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                        {st.breach} breached
+                      </button>
+                    )}
+                    {st.risk > 0 && (
+                      <button
+                        type="button"
+                        aria-pressed={tab === "risk"}
+                        onClick={() => { setTab(tab === "risk" ? "all" : "risk"); setPage(1); }}
+                        title={`${name} – show only at risk`}
+                        className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ring-1 ring-inset ${tab === "risk" ? "bg-amber-700 text-white ring-amber-700" : "bg-amber-50 text-amber-900 ring-amber-200 hover:ring-amber-400"}`}
+                      >
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                        {st.risk} at risk
+                      </button>
+                    )}
+                  </span>
+                );
+              })()}
               <FilterPill
                 label="Sort"
                 icon={ArrowUpDown}
                 value={sort}
-                onChange={(v) => setSort(v || "priority")}
+                onChange={(v) => { setSort(v || "priority"); setColSort({ key: "", dir: "" }); }}
                 options={SORTS}
                 showClear={false}
                 align="right"
@@ -959,18 +1007,39 @@ export default function ODWorkQueue() {
               </colgroup>
               <thead>
                 <tr className="whitespace-nowrap bg-slate-50 text-[11px] uppercase tracking-normal text-slate-500">
-                  {cols.map((c) => (
-                    <th
-                      key={c.key}
-                      scope="col"
-                      title={c.title}
-                      className={`py-2 align-bottom font-semibold leading-tight ${c.fixed ? "bg-slate-50 pl-3 pr-1.5" : "px-1.5"} ${c.right ? "text-right" : ""} ${
-                        "truncate"
-                      }`}
-                    >
-                      {Array.isArray(c.label) ? c.label.map((l) => <span key={l} className="block">{l}</span>) : c.label}
-                    </th>
-                  ))}
+                  {cols.map((c) => {
+                    const dir = colSort.key === c.key ? colSort.dir : "";
+                    const Icon = dir === "asc" ? ArrowUp : dir === "desc" ? ArrowDown : ChevronsUpDown;
+                    return (
+                      <th
+                        key={c.key}
+                        scope="col"
+                        title={c.title}
+                        aria-sort={c.num ? (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") : undefined}
+                        className={`py-2 align-bottom font-semibold leading-tight ${c.fixed ? "bg-slate-50 pl-3 pr-1.5" : "px-1.5"} ${c.right ? "text-right" : ""} truncate`}
+                      >
+                        {c.num ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = colSort.key === c.key ? NEXT_DIR[colSort.dir] : "asc";
+                              setColSort({ key: next ? c.key : "", dir: next });
+                              setPage(1);
+                            }}
+                            title={dir === "asc" ? "Low to high – click for high to low" : dir === "desc" ? "High to low – click for normal order" : "Click to sort low to high"}
+                            className={`inline-flex max-w-full items-center gap-1 align-bottom font-semibold uppercase leading-tight hover:text-slate-900 ${dir ? "text-teal-800" : ""} ${c.right ? "flex-row-reverse" : ""}`}
+                          >
+                            <span className="truncate">{c.label}</span>
+                            <Icon className={`h-3.5 w-3.5 flex-none ${dir ? "text-teal-700" : "text-slate-400"}`} aria-hidden="true" />
+                          </button>
+                        ) : Array.isArray(c.label) ? (
+                          c.label.map((l) => <span key={l} className="block">{l}</span>)
+                        ) : (
+                          c.label
+                        )}
+                      </th>
+                    );
+                  })}
                   <th scope="col" className="px-1.5 py-2 text-center align-bottom font-semibold leading-tight">
                     Actions
                   </th>
