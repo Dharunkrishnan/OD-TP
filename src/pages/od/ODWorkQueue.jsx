@@ -18,8 +18,6 @@ import {
   AlertTriangle,
   Clock,
   CheckCircle2,
-  ChevronRight,
-  ChevronLeft,
   ShieldAlert,
   TrendingUp,
   Info,
@@ -55,7 +53,6 @@ import { claimSlug } from "../../data/odClaimDetail";
 import { QuickActionsMenu, QuickActionDialog } from "../../components/QueueQuickActions";
 import { logWorkFor, pendingDocsFor, isoToday, NOTE_VISIBILITY } from "../../data/claimWork";
 
-const PAGE_SIZE = 15;
 const SLA_RANK = { breach: 0, risk: 1, ok: 2 };
 
 // Main buckets: the claim lifecycle (same names as the Claim 360 stepper)
@@ -226,7 +223,13 @@ function FlagDot({ text }) {
 // Pill-style filter: "Label: value ▾". Teal when set, with its own × to clear.
 // Opens a styled menu (✓ on the current choice, claim count per option, ↑ ↓ Enter Esc).
 // Width of the Actions column (view + edit icons) – always shown, never moved out
-const ACTIONS_W = 96;
+const ACTIONS_W = 104;
+// table viewport: header + about 9 rows; sticky edge shadows so the fixed columns read as separate
+const ROW_H = 41;
+const HEAD_H = 34;
+const VISIBLE_ROWS = 9;
+const STICK_L = "after:pointer-events-none after:absolute after:inset-y-0 after:-right-2 after:w-2 after:bg-gradient-to-r after:from-slate-900/[0.06] after:to-transparent";
+const STICK_R = "before:pointer-events-none before:absolute before:inset-y-0 before:-left-2 before:w-2 before:bg-gradient-to-l before:from-slate-900/[0.06] before:to-transparent";
 const DIARY_KEY = "smartclaims-diary"; // view · edit · quick actions
 
 function FilterPill({ label, icon: Icon, value, onChange, options, allLabel, showClear = true, counts, align = "left" }) {
@@ -402,7 +405,7 @@ export default function ODWorkQueue() {
   const [loss, setLoss] = useState("");
   const [sort, setSort] = useState("priority");
   const [colSort, setColSort] = useState({ key: "", dir: "" }); // header sort; overrides the Sort menu while set
-  const [page, setPage] = useState(1);
+  const [, setPage] = useState(1); // kept so filter changes still reset scroll-related state
   const [toast, setToast] = useState("");
 
   const [drawer, setDrawer] = useState(() => (params.get("alerts") ? "alerts" : null)); // null | "diary" | "alerts" (bell → ?alerts=1)
@@ -440,22 +443,14 @@ export default function ODWorkQueue() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const cols = [];
+  // All chosen columns are shown. Claim no (left) and Actions (right) stay fixed; the columns in
+  // between scroll sideways when they do not fit. Spare width is shared out so the table fills the card.
+  const cols = wanted;
   const noRoom = [];
-  let usedMin = 0;
-  const room = boxW - ACTIONS_W; // the Actions column always keeps its space
-  for (const c of wanted) {
-    if (noRoom.length === 0 && (c.fixed || usedMin + c.min <= room)) {
-      cols.push(c);
-      usedMin += c.min;
-    } else noRoom.push(c.key);
-  }
-  // Every column gets its minimum; spare width → half to Next action, rest shared by size
-  const spare = Math.max(0, room - usedMin);
-  const hasNext = cols.some((c) => c.key === "nextAction");
-  const otherMin = cols.reduce((t, c) => t + (c.key === "nextAction" ? 0 : c.min), 0) || 1;
-  const colWidth = (c) =>
-    c.min + (c.key === "nextAction" ? spare / 2 : (spare * (hasNext ? 0.5 : 1) * c.min) / otherMin);
+  const usedMin = cols.reduce((t, c) => t + c.w, 0);
+  const spare = Math.max(0, boxW - ACTIONS_W - usedMin);
+  const colWidth = (c) => Math.round(c.w + (spare * c.w) / (usedMin || 1));
+  const tableW = Math.max(boxW, usedMin + ACTIONS_W);
   function toggleCol(key) {
     setHidden((h) => {
       const next = h.includes(key) ? h.filter((k) => k !== key) : [...h, key];
@@ -620,9 +615,7 @@ export default function ODWorkQueue() {
     };
   }, [bucketRows, tab, q, stage, pending, loss]);
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const curPage = Math.min(page, pages);
-  const rows = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+  const rows = filtered; // every claim in one list – the table scrolls (about 9 rows in view)
   const anyFilter = q || tab !== "all" || stage || pending || loss;
 
   function applySearch(text) {
@@ -996,14 +989,14 @@ export default function ODWorkQueue() {
           </div>
 
           {/* Table – one value per column; claim no stays visible when scrolling sideways */}
-          <div ref={tableBox} className="relative overflow-hidden">
-            {/* Columns that fit (see COLUMNS); each gets its share of the width */}
-            <table className="w-full table-fixed text-left text-[12px]">
+          {/* about 9 rows in view; header, Claim no and Actions stay put while the rest scrolls */}
+          <div ref={tableBox} tabIndex={0} aria-label="Claims – scroll for more rows and columns" className="relative overflow-auto overscroll-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600/40" style={{ maxHeight: ROW_H * VISIBLE_ROWS + HEAD_H }}>
+            <table className="table-fixed border-separate border-spacing-0 text-left text-[12px]" style={{ width: tableW }}>
               <colgroup>
                 {cols.map((c) => (
-                  <col key={c.key} style={{ width: `${((colWidth(c) / Math.max(boxW, usedMin + ACTIONS_W)) * 100).toFixed(3)}%` }} />
+                  <col key={c.key} style={{ width: colWidth(c) }} />
                 ))}
-                <col style={{ width: `${((ACTIONS_W / Math.max(boxW, usedMin + ACTIONS_W)) * 100).toFixed(3)}%` }} />
+                <col style={{ width: ACTIONS_W }} />
               </colgroup>
               <thead>
                 <tr className="whitespace-nowrap bg-slate-50 text-[11px] uppercase tracking-normal text-slate-500">
@@ -1016,7 +1009,7 @@ export default function ODWorkQueue() {
                         scope="col"
                         title={c.title}
                         aria-sort={c.num ? (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") : undefined}
-                        className={`py-2 align-bottom font-semibold leading-tight ${c.fixed ? "bg-slate-50 pl-3 pr-1.5" : "px-1.5"} ${c.right ? "text-right" : ""} truncate`}
+                        className={`sticky top-0 border-b border-slate-200 bg-slate-50 py-2 align-bottom font-semibold leading-tight ${c.fixed ? `left-0 z-30 pl-3 pr-1.5 ${STICK_L}` : "z-20 px-1.5"} ${c.right ? "text-right" : ""} truncate`}
                       >
                         {c.num ? (
                           <button
@@ -1040,7 +1033,7 @@ export default function ODWorkQueue() {
                       </th>
                     );
                   })}
-                  <th scope="col" className="px-1.5 py-2 text-center align-bottom font-semibold leading-tight">
+                  <th scope="col" className={`sticky right-0 top-0 z-30 border-b border-slate-200 bg-slate-50 px-1.5 py-2 text-center align-bottom font-semibold leading-tight ${STICK_R}`}>
                     Actions
                   </th>
                 </tr>
@@ -1052,13 +1045,13 @@ export default function ODWorkQueue() {
                     // a click anywhere on the row opens the claim in Claim 360 (view); buttons and menus in
                     // the row keep their own action, and selecting text does not open the claim
                     onClick={(e) => rowOpens(e) && openClaim(r.claimNo)}
-                    className="group cursor-pointer whitespace-nowrap border-t border-slate-100 hover:bg-teal-50/60"
+                    className="group cursor-pointer whitespace-nowrap"
                   >
                     {cols.map((c) => (
                       <td
                         key={c.key}
                         title={["vehicle", "insured", "lossType", "stage", "pendingWith", "nextAction"].includes(c.key) ? String(r[c.key]) : undefined}
-                        className={`py-2 ${c.fixed ? `pl-3 pr-1.5 ${SLA_STRIPE[r.sla.status]}` : "px-1.5"} ${
+                        className={`border-b border-slate-100 bg-white py-2 group-hover:bg-[#eef8f6] ${c.fixed ? `sticky left-0 z-10 pl-3 pr-1.5 ${SLA_STRIPE[r.sla.status]} ${STICK_L}` : "px-1.5"} ${
                           c.right ? "text-right tabular-nums" : ""
                         } truncate`}
                       >
@@ -1066,7 +1059,7 @@ export default function ODWorkQueue() {
                       </td>
                     ))}
                     {/* Actions: view (eye) · edit (paper and pen) */}
-                    <td className="px-1 py-1.5">
+                    <td className={`sticky right-0 z-10 border-b border-slate-100 bg-white px-1 py-1.5 group-hover:bg-[#eef8f6] ${STICK_R}`}>
                       <span className="flex items-center justify-center gap-1">
                         <button
                           type="button"
@@ -1110,46 +1103,13 @@ export default function ODWorkQueue() {
             )}
           </div>
 
-          {/* Pagination */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-1.5 text-[12px] text-slate-500">
+          {/* Count – every claim is in the list above; scroll to see them all */}
+          <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-3 py-1.5 text-[12px] text-slate-500">
             <span>
-              {filtered.length === 0
-                ? "0 claims"
-                : `${(curPage - 1) * PAGE_SIZE + 1}–${Math.min(curPage * PAGE_SIZE, filtered.length)} of ${filtered.length} claims`}
+              {filtered.length === 0 ? "0 claims" : `${filtered.length} claim${filtered.length === 1 ? "" : "s"}`}
+              {filtered.length > VISIBLE_ROWS && " · scroll for more"}
             </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={curPage === 1}
-                aria-label="Previous page"
-                className="grid h-7 w-7 place-items-center rounded border border-slate-300 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => setPage(n)}
-                  aria-current={n === curPage ? "page" : undefined}
-                  className={`h-7 min-w-7 rounded px-2 text-[12px] font-medium ${
-                    n === curPage ? "bg-[#0B1F3A] text-white" : "border border-slate-300 text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  {n}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.min(pages, p + 1))}
-                disabled={curPage === pages}
-                aria-label="Next page"
-                className="grid h-7 w-7 place-items-center rounded border border-slate-300 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
+            <span className="hidden sm:inline">Claim no and Actions stay in place while you scroll</span>
           </div>
           </>
           )}
