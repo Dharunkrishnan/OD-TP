@@ -129,13 +129,36 @@ function asOneHandler(r) {
   };
 }
 
-export const WORK_QUEUE = RAW_QUEUE.map((r) =>
-  asOneHandler({
+// Work status of the claim for the handler (separate from the lifecycle stage):
+//  Not started – assigned, no action taken yet
+//  In progress – handler working on it, or waiting on insured / garage / surveyor / PAS
+//  Returned    – sent back to the handler by the manager, approver, Finance or QC with a query
+//  Resubmitted – handler answered the query and sent it back; awaiting the reviewer again
+export const WORK_STATUSES = ["Not started", "In progress", "Returned", "Resubmitted"];
+const STATUS_OVERRIDE = {
+  "OD/CHN/26/004676": { status: "Returned", by: "Finance (payments)", note: "Payee name does not match the cancelled cheque", nextAction: "Correct payee bank details & resend" },
+  "OD/CHN/26/004547": { status: "Returned", by: "Priya Raghavan (Claims Manager)", note: "Depreciation not applied on fibre parts", nextAction: "Apply fibre depreciation & resend" },
+  "OD/CHN/26/004473": { status: "Returned", by: "QC review", note: "Metal depreciation % wrong for vehicle age", nextAction: "Correct metal depreciation & resend" },
+  "OD/CHN/26/004498": { status: "Resubmitted", by: "Claims approver", note: "Labour rate justification sent" },
+  "OD/CHN/26/004431": { status: "Resubmitted", by: "Claims approver", note: "Revised estimate after garage negotiation sent" },
+  "OD/CHN/26/004417": { status: "Resubmitted", by: "Claims approver", note: "Wreck quotes (3) attached as asked" },
+  "OD/CHN/26/004402": { status: "Resubmitted", by: "Finance (payments)", note: "NEFT returned – corrected IFSC sent" },
+};
+function workStatusOf(r) {
+  const o = STATUS_OVERRIDE[r.claimNo];
+  if (o) return { status: o.status, statusBy: o.by, statusNote: o.note, ...(o.nextAction ? { nextAction: o.nextAction } : {}) };
+  const untouched = (r.stage === "Registered" || r.stage === "NBNR") && r.pendingWith === "Me (handler)" && r.ageDays <= 3;
+  return { status: untouched ? "Not started" : "In progress" };
+}
+
+export const WORK_QUEUE = RAW_QUEUE.map((r) => {
+  const row = asOneHandler({
     ...r,
     lossDate: shiftISO(r.lossDate, DEMO_SHIFT_DAYS),
     regDate: shiftISO(r.regDate, DEMO_SHIFT_DAYS),
-  })
-);
+  });
+  return { ...row, ...workStatusOf(row) };
+});
 
 // Today's follow-ups (diary)
 export const DIARY = [

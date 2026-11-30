@@ -6,7 +6,7 @@
 // They write to the claim's timeline; decisions (reserve, status, surveyor) stay in Claim 360.
 // Main buckets = the 5 claim lifecycle stages (Intake · Survey / Investigation · Assessment ·
 // Decision · Settlement). Inside each bucket: filters (Show = All open / Due today / SLA breached /
-// At risk / Docs pending / NBNR, Stage, Pending with, Loss type) and the claims table.
+// At risk / Docs pending / NBNR, Stage, Status, Loss type) and the claims table.
 // Catalogue refs: Workqueue 159–164, SLA / TAT 165–170, Followup 158, Search 178–181
 //
 // URL filter: /od/worklist?bucket=all|intake|survey|assessment|decision|settlement
@@ -32,7 +32,8 @@ import {
   Columns3,
   ChevronDown,
   Layers,
-  UserRound,
+  CircleDot,
+  Undo2,
   Car,
   ArrowUpDown,
   ChevronLeft,
@@ -47,7 +48,7 @@ import {
   ChevronsUpDown,
 } from "lucide-react";
 import ODShell from "../../components/layout/ODShell";
-import { WORK_QUEUE, DIARY, ALERTS } from "../../data/odHandlerMock";
+import { WORK_QUEUE, WORK_STATUSES, DIARY, ALERTS } from "../../data/odHandlerMock";
 import { openQueue, closedList } from "../../data/claimLists";
 import { readDrill, matchOpen, matchClosed, drillLabel } from "../../data/handlerDashboard";
 import ClosedClaimsTable from "../../components/ClosedClaimsTable";
@@ -117,7 +118,8 @@ const STAGES = [
   "Repair / DO",
   "Payment",
 ].filter((s) => WORK_QUEUE.some((r) => r.stage === s));
-const PENDING = uniq("pendingWith");
+// Work status – fixed order so the filter reads like the claim's progress
+const STATUSES = WORK_STATUSES.filter((x) => WORK_QUEUE.some((r) => r.status === x));
 const LOSSES = uniq("lossType");
 
 const lakh = (n) => (n >= 100000 ? `₹${(n / 100000).toFixed(2)} L` : "₹" + Number(n).toLocaleString("en-IN"));
@@ -134,7 +136,7 @@ const COLUMNS = [
   { key: "regNo", label: "Vehicle no", w: 102, min: 102 },
   { key: "insured", label: "Insured", w: 96, min: 96 },
   { key: "stage", label: "Stage", w: 142, min: 142 },
-  { key: "pendingWith", label: "Pending with", w: 100, min: 100 },
+  { key: "status", label: "Status", w: 102, min: 102 },
   { key: "sla", label: "SLA", w: 124, min: 124 },
   { key: "due", label: "Due", w: 80, min: 80 },
   { key: "regDate", label: "Regd. date", title: "Registered date", w: 94, min: 94, num: (r) => r.regDate },
@@ -192,6 +194,29 @@ function Card({ title, note, action, children, className = "" }) {
       </div>
       {children}
     </section>
+  );
+}
+
+// Work status chip; hover tells who returned it / who it was resubmitted to, and who has it now
+const STATUS_TONE = {
+  "Not started": "bg-slate-100 text-slate-700 ring-slate-300",
+  "In progress": "bg-sky-50 text-sky-800 ring-sky-200",
+  Returned: "bg-rose-50 text-rose-800 ring-rose-200",
+  Resubmitted: "bg-violet-50 text-violet-800 ring-violet-200",
+};
+function StatusChip({ r }) {
+  const who = r.pendingWith === "Me (handler)" ? "me" : r.pendingWith;
+  const tip =
+    r.status === "Returned"
+      ? `Returned by ${r.statusBy}: ${r.statusNote}`
+      : r.status === "Resubmitted"
+        ? `Resubmitted to ${r.statusBy}: ${r.statusNote}`
+        : `${r.status} – pending with ${who}`;
+  return (
+    <span title={tip} className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 text-[12px] font-semibold leading-[18px] ring-1 ring-inset ${STATUS_TONE[r.status]}`}>
+      {r.status === "Returned" && <Undo2 className="h-3 w-3" aria-hidden="true" />}
+      {r.status}
+    </span>
   );
 }
 
@@ -552,7 +577,7 @@ export default function ODWorkQueue() {
   const tabsHere = TABS.filter((t) => !["docs", "nbnr"].includes(t.key) || counts[t.key] > 0 || t.key === tab);
   // Filter options: only values that exist in this bucket, so no option is ever empty
   const stagesHere = STAGES.filter((st) => bucketRows.some((r) => r.stage === st));
-  const pendingHere = PENDING.filter((x) => bucketRows.some((r) => r.pendingWith === x));
+  const pendingHere = STATUSES.filter((x) => bucketRows.some((r) => r.status === x));
   const lossHere = LOSSES.filter((x) => bucketRows.some((r) => r.lossType === x));
 
   const filtered = useMemo(() => {
@@ -562,7 +587,7 @@ export default function ODWorkQueue() {
       (r) =>
         t.test(r) &&
         (!stage || r.stage === stage) &&
-        (!pending || r.pendingWith === pending) &&
+        (!pending || r.status === pending) &&
         (!loss || r.lossType === loss) &&
         (!term ||
           r.claimNo.toLowerCase().includes(term) ||
@@ -609,9 +634,9 @@ export default function ODWorkQueue() {
       return m;
     };
     return {
-      stage: countBy("stage", (r) => (!pending || r.pendingWith === pending) && (!loss || r.lossType === loss)),
-      pending: countBy("pendingWith", (r) => (!stage || r.stage === stage) && (!loss || r.lossType === loss)),
-      loss: countBy("lossType", (r) => (!stage || r.stage === stage) && (!pending || r.pendingWith === pending)),
+      stage: countBy("stage", (r) => (!pending || r.status === pending) && (!loss || r.lossType === loss)),
+      pending: countBy("status", (r) => (!stage || r.stage === stage) && (!loss || r.lossType === loss)),
+      loss: countBy("lossType", (r) => (!stage || r.stage === stage) && (!pending || r.status === pending)),
     };
   }, [bucketRows, tab, q, stage, pending, loss]);
 
@@ -711,6 +736,8 @@ export default function ODWorkQueue() {
             <span className="truncate">{r.stage}</span>
           </span>
         );
+      case "status":
+        return <StatusChip r={r} />;
       case "sla":
         return <SlaChip sla={r.sla} />;
       case "due": {
@@ -892,7 +919,7 @@ export default function ODWorkQueue() {
               counts={{ __all: counts.all, ...counts }}
             />
             <FilterPill label="Stage" icon={Layers} value={stage} onChange={(v) => { setStage(v); setPage(1); }} options={stagesHere} allLabel="All" counts={optionCounts.stage} />
-            <FilterPill label="Pending with" icon={UserRound} value={pending} onChange={(v) => { setPending(v); setPage(1); }} options={pendingHere} allLabel="Anyone" counts={optionCounts.pending} />
+            <FilterPill label="Status" icon={CircleDot} value={pending} onChange={(v) => { setPending(v); setPage(1); }} options={pendingHere} allLabel="All" counts={optionCounts.pending} />
             <FilterPill label="Loss type" icon={Car} value={loss} onChange={(v) => { setLoss(v); setPage(1); }} options={lossHere} allLabel="All" counts={optionCounts.loss} />
             {anyFilter && (
               <button type="button" onClick={clearFilters} className="flex h-8 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold text-teal-700 hover:bg-teal-50">
@@ -1053,7 +1080,7 @@ export default function ODWorkQueue() {
                     {cols.map((c) => (
                       <td
                         key={c.key}
-                        title={["vehicle", "insured", "lossType", "stage", "pendingWith", "nextAction"].includes(c.key) ? String(r[c.key]) : undefined}
+                        title={["vehicle", "insured", "lossType", "stage", "nextAction"].includes(c.key) ? String(r[c.key]) : undefined}
                         className={`border-b border-slate-100 bg-white py-2 group-hover:bg-[#eef8f6] ${c.fixed ? `sticky left-0 z-10 pl-3 pr-1 ${SLA_STRIPE[r.sla.status]} ${STICK_L}` : "px-1"} ${
                           c.right ? "text-right tabular-nums" : ""
                         } truncate`}
