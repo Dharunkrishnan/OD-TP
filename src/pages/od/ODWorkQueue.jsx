@@ -839,7 +839,7 @@ export default function ODWorkQueue() {
           ) : (
           <>
           {/* Main buckets – claim lifecycle */}
-          <div role="tablist" aria-label="Claim lifecycle" className="flex gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50/70 p-1.5 [scrollbar-width:none] lg:grid lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          <div role="tablist" aria-label="Claim lifecycle" className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-slate-50/70 px-2.5 py-2.5 [scrollbar-width:none] lg:grid lg:grid-cols-6">
             {BUCKETS.map((b, i) => {
               const on = bucket === b.key;
               const st = bucketStats[b.key];
@@ -850,8 +850,8 @@ export default function ODWorkQueue() {
                   type="button"
                   aria-selected={on}
                   onClick={() => setBucket(b.key)}
-                  className={`relative flex min-w-0 flex-none items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition lg:flex-auto ${
-                    on ? "border-teal-600 bg-white shadow-sm ring-1 ring-teal-600/20" : "border-transparent hover:border-slate-200 hover:bg-white"
+                  className={`relative flex min-w-[150px] flex-none items-center gap-2.5 rounded-xl border bg-white px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition lg:min-w-0 ${
+                    on ? "border-teal-600 ring-2 ring-teal-600/15" : "border-slate-200 hover:border-slate-300 hover:shadow-[0_2px_6px_rgba(15,23,42,0.08)]"
                   }`}
                 >
                   <span
