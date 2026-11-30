@@ -137,12 +137,12 @@ const COLUMNS = [
   { key: "insured", label: "Insured", w: 96, min: 96 },
   { key: "stage", label: "Stage", w: 142, min: 142 },
   { key: "status", label: "Status", w: 102, min: 102 },
-  { key: "sla", label: "SLA", w: 124, min: 124 },
+  { key: "sla", label: "TAT / SLA", title: "Turnaround time (TAT) left against the SLA – minus means breached", w: 92, min: 92, num: (r) => slaMinutes(r.sla) },
   { key: "due", label: "Due", w: 80, min: 80 },
   { key: "regDate", label: "Regd. date", title: "Registered date", w: 94, min: 94, num: (r) => r.regDate },
   { key: "age", label: "Age", w: 58, min: 58, right: true, num: (r) => r.ageDays },
   { key: "reserve", label: "Reserve", w: 82, min: 82, right: true, num: (r) => r.reserve },
-  { key: "nextAction", label: "Next action", w: 134, min: 134 },
+  { key: "nextAction", label: "Next action", w: 166, min: 166 },
   { key: "vehicle", label: "Make / model", w: 112, min: 112 },
   { key: "lossType", label: "Loss type", w: 120, min: 120 },
   { key: "lossDate", label: "Loss date", w: 92, min: 92, num: (r) => r.lossDate },
@@ -220,17 +220,27 @@ function StatusChip({ r }) {
   );
 }
 
-function SlaChip({ sla }) {
-  const map = {
-    breach: { cls: "bg-red-50 text-red-800 ring-red-200", Icon: AlertTriangle },
-    risk: { cls: "bg-amber-50 text-amber-900 ring-amber-200", Icon: Clock },
-    ok: { cls: "bg-emerald-50 text-emerald-800 ring-emerald-200", Icon: CheckCircle2 },
-  };
-  const { cls, Icon } = map[sla.status];
+
+// TAT / SLA cell: time left (minus = breached) in the SLA colour, state underneath
+const UNIT_MIN = { d: 1440, h: 60, m: 1 };
+function slaMinutes(sla) {
+  const m = /(\d+)\s*([dhm])/.exec(sla.label);
+  const mins = m ? Number(m[1]) * UNIT_MIN[m[2]] : 0;
+  return sla.status === "breach" ? -mins : mins;
+}
+const SLA_TIME = {
+  breach: { text: "text-red-700", state: "Breached" },
+  risk: { text: "text-amber-700", state: "At risk" },
+  ok: { text: "text-emerald-700", state: "On track" },
+};
+function SlaTime({ sla }) {
+  const m = /(\d+)\s*([dhm])/.exec(sla.label);
+  const value = m ? `${sla.status === "breach" ? "−" : ""}${m[1]}${m[2]}` : sla.label;
+  const t = SLA_TIME[sla.status];
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 text-[12px] font-semibold leading-[18px] ring-1 ring-inset ${cls}`}>
-      <Icon className="h-3 w-3" aria-hidden="true" />
-      {sla.label}
+    <span className="block leading-tight" title={sla.label}>
+      <span className={`block text-[13px] font-bold tabular-nums ${t.text}`}>{value}</span>
+      <span className="block text-[11px] text-slate-600">{t.state}</span>
     </span>
   );
 }
@@ -415,7 +425,6 @@ export default function ODWorkQueue() {
   // Eye icon / row click → Claim 360 read only; paper-and-pen icon → Claim 360 ready to work on
   const openClaim = (claimNo) => navigate(`/od/claims/${claimSlug(claimNo)}`);
   // row click → open, unless the click was on a control in the row or the user was selecting text
-  const rowOpens = (e) => !e.target.closest("button, a, input, select, textarea, label, [role=menu], [role=dialog]") && !window.getSelection()?.toString();
   const editClaim = (claimNo) => navigate(`/od/claims/${claimSlug(claimNo)}?view=work&mode=edit`);
   const initialTab = TABS.some((t) => t.key === params.get("tab")) ? params.get("tab") : "all";
   // Bucket from the URL; a dashboard link with only ?tab= opens the bucket with most of those claims
@@ -712,16 +721,7 @@ export default function ODWorkQueue() {
       case "claimNo":
         return (
           <span className="flex min-w-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openClaim(r.claimNo);
-              }}
-              className="whitespace-nowrap font-mono text-[12px] font-semibold text-teal-800 hover:underline"
-            >
-              {r.claimNo}
-            </button>
+            <span className="whitespace-nowrap font-mono text-[12px] font-semibold text-teal-800">{r.claimNo}</span>
             {r.flags.map((f) => (
               <FlagDot key={f} text={f} />
             ))}
@@ -739,7 +739,7 @@ export default function ODWorkQueue() {
       case "status":
         return <StatusChip r={r} />;
       case "sla":
-        return <SlaChip sla={r.sla} />;
+        return <SlaTime sla={r.sla} />;
       case "due": {
         const d = dueInfo(r);
         return d.tone === "plain" ? (
@@ -1072,16 +1072,14 @@ export default function ODWorkQueue() {
                 {rows.map((r) => (
                   <tr
                     key={r.claimNo}
-                    // a click anywhere on the row opens the claim in Claim 360 (view); buttons and menus in
-                    // the row keep their own action, and selecting text does not open the claim
-                    onClick={(e) => rowOpens(e) && openClaim(r.claimNo)}
-                    className="group cursor-pointer whitespace-nowrap"
+                    // the claim opens only from the eye (view) or edit icon in Actions – a row click does nothing
+                    className="group whitespace-nowrap"
                   >
                     {cols.map((c) => (
                       <td
                         key={c.key}
                         title={["vehicle", "insured", "lossType", "stage", "nextAction"].includes(c.key) ? String(r[c.key]) : undefined}
-                        className={`border-b border-slate-100 bg-white py-2 group-hover:bg-[#eef8f6] ${c.fixed ? `sticky left-0 z-10 pl-3 pr-1 ${SLA_STRIPE[r.sla.status]} ${STICK_L}` : "px-1"} ${
+                        className={`border-b border-slate-100 ${c.key === "sla" && r.sla.status === "breach" ? "bg-red-50" : "bg-white"} py-2 group-hover:bg-[#eef8f6] ${c.fixed ? `sticky left-0 z-10 pl-3 pr-1 ${SLA_STRIPE[r.sla.status]} ${STICK_L}` : "px-1"} ${
                           c.right ? "text-right tabular-nums" : ""
                         } truncate`}
                       >

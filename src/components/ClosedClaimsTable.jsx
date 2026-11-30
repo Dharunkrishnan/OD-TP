@@ -94,14 +94,13 @@ export default function ClosedClaimsTable({ rows, onOpen }) {
             {shown.map((r) => (
               <tr
                 key={r.claimNo}
-                // a click anywhere on the row opens the claim (view); buttons keep their own action
-                onClick={(e) => !e.target.closest("button, a, input, select") && !window.getSelection()?.toString() && onOpen(r.claimNo, false)}
-                className="cursor-pointer border-t border-slate-100 hover:bg-slate-50/70"
+                // the claim opens only from the view / open icons in Actions – a row click does nothing
+                className="border-t border-slate-100 hover:bg-slate-50/70"
               >
                 <td className="whitespace-nowrap px-3 py-2">
-                  <button type="button" onClick={() => onOpen(r.claimNo, false)} className="font-mono text-[12px] font-semibold text-teal-800 hover:underline">
+                  <span className="font-mono text-[12px] font-semibold text-teal-800">
                     {r.claimNo}
-                  </button>
+                  </span>
                 </td>
                 <td className="whitespace-nowrap px-2 py-2 text-slate-700">{r.regNo}</td>
                 <td className="whitespace-nowrap px-2 py-2 text-slate-800">{r.insured}</td>
