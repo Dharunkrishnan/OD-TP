@@ -130,20 +130,20 @@ const fmtDate = (iso) => `${iso.slice(8, 10)} ${MON[Number(iso.slice(5, 7)) - 1]
    their min width; the rest move out automatically (never squeezed, no sideways scroll) and come
    back when there is room. w = share of the spare width. The user can also hide columns. */
 const COLUMNS = [
-  { key: "claimNo", label: "Claim no", w: 164, min: 150, fixed: true },
-  { key: "regNo", label: "Vehicle no", w: 110, min: 106 },
-  { key: "insured", label: "Insured", w: 118, min: 116 },
-  { key: "stage", label: "Stage", w: 148, min: 146 },
-  { key: "pendingWith", label: "Pending with", w: 122, min: 114 },
-  { key: "sla", label: "SLA", w: 118, min: 114 },
-  { key: "due", label: "Due", w: 82, min: 80 },
-  { key: "regDate", label: "Registered date", w: 140, min: 138, num: (r) => r.regDate },
+  { key: "claimNo", label: "Claim no", w: 152, min: 152, fixed: true },
+  { key: "regNo", label: "Vehicle no", w: 102, min: 102 },
+  { key: "insured", label: "Insured", w: 96, min: 96 },
+  { key: "stage", label: "Stage", w: 142, min: 142 },
+  { key: "pendingWith", label: "Pending with", w: 100, min: 100 },
+  { key: "sla", label: "SLA", w: 124, min: 124 },
+  { key: "due", label: "Due", w: 80, min: 80 },
+  { key: "regDate", label: "Regd. date", title: "Registered date", w: 94, min: 94, num: (r) => r.regDate },
   { key: "age", label: "Age", w: 58, min: 58, right: true, num: (r) => r.ageDays },
-  { key: "reserve", label: "Reserve", w: 94, min: 90, right: true, num: (r) => r.reserve },
-  { key: "nextAction", label: "Next action", w: 260, min: 118 },
-  { key: "vehicle", label: "Make / model", w: 170, min: 150 },
+  { key: "reserve", label: "Reserve", w: 82, min: 82, right: true, num: (r) => r.reserve },
+  { key: "nextAction", label: "Next action", w: 134, min: 134 },
+  { key: "vehicle", label: "Make / model", w: 112, min: 112 },
   { key: "lossType", label: "Loss type", w: 120, min: 120 },
-  { key: "lossDate", label: "Loss date", w: 92, min: 90, num: (r) => r.lossDate },
+  { key: "lossDate", label: "Loss date", w: 92, min: 92, num: (r) => r.lossDate },
 ];
 // Column sort on number / date columns: normal (the Sort menu) → low to high → high to low → normal
 const NEXT_DIR = { "": "asc", asc: "desc", desc: "" };
@@ -225,7 +225,7 @@ function FlagDot({ text }) {
 // Pill-style filter: "Label: value ▾". Teal when set, with its own × to clear.
 // Opens a styled menu (✓ on the current choice, claim count per option, ↑ ↓ Enter Esc).
 // Width of the Actions column (view + edit icons) – always shown, never moved out
-const ACTIONS_W = 104;
+const ACTIONS_W = 88;
 // 9 claims per page; sticky edge shadows so the fixed columns read as separate
 const VISIBLE_ROWS = 9;
 const STICK_L = "after:pointer-events-none after:absolute after:inset-y-0 after:-right-2 after:w-2 after:bg-gradient-to-r after:from-slate-900/[0.06] after:to-transparent";
@@ -1012,7 +1012,7 @@ export default function ODWorkQueue() {
                         scope="col"
                         title={c.title}
                         aria-sort={c.num ? (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") : undefined}
-                        className={`sticky top-0 border-b border-slate-200 bg-slate-50 py-2 align-bottom font-semibold leading-tight ${c.fixed ? `left-0 z-30 pl-3 pr-1.5 ${STICK_L}` : "z-20 px-1.5"} ${c.right ? "text-right" : ""} truncate`}
+                        className={`sticky top-0 border-b border-slate-200 bg-slate-50 py-2 align-bottom font-semibold leading-tight ${c.fixed ? `left-0 z-30 pl-3 pr-1 ${STICK_L}` : "z-20 px-1"} ${c.right ? "text-right" : ""} truncate`}
                       >
                         {c.num ? (
                           <button
@@ -1054,7 +1054,7 @@ export default function ODWorkQueue() {
                       <td
                         key={c.key}
                         title={["vehicle", "insured", "lossType", "stage", "pendingWith", "nextAction"].includes(c.key) ? String(r[c.key]) : undefined}
-                        className={`border-b border-slate-100 bg-white py-2 group-hover:bg-[#eef8f6] ${c.fixed ? `sticky left-0 z-10 pl-3 pr-1.5 ${SLA_STRIPE[r.sla.status]} ${STICK_L}` : "px-1.5"} ${
+                        className={`border-b border-slate-100 bg-white py-2 group-hover:bg-[#eef8f6] ${c.fixed ? `sticky left-0 z-10 pl-3 pr-1 ${SLA_STRIPE[r.sla.status]} ${STICK_L}` : "px-1"} ${
                           c.right ? "text-right tabular-nums" : ""
                         } truncate`}
                       >
