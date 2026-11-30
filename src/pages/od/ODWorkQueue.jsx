@@ -993,7 +993,7 @@ export default function ODWorkQueue() {
 
           {/* Table – one value per column; claim no stays visible when scrolling sideways */}
           {/* about 9 rows in view; header, Claim no and Actions stay put while the rest scrolls */}
-          <div ref={tableBox} tabIndex={0} aria-label="Claims – scroll sideways for more columns" className="relative overflow-auto overscroll-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600/40" >
+          <div ref={tableBox} tabIndex={0} aria-label="Claims – scroll sideways for more columns" className="relative overflow-x-auto overflow-y-hidden overscroll-x-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600/40" >
             <table className="table-fixed border-separate border-spacing-0 text-left text-[12px]" style={{ width: tableW }}>
               <colgroup>
                 {cols.map((c) => (
