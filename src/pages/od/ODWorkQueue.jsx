@@ -864,9 +864,9 @@ export default function ODWorkQueue() {
           <>
           {/* Main buckets – claim lifecycle */}
           {/* One row: compact lifecycle stepper on the left, SLA notices + Filters / Sort / Columns on the right */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-slate-200 bg-slate-50/70 px-2.5 py-2">
-          <div role="tablist" aria-label="Claim lifecycle" className="flex flex-wrap items-center gap-1.5">
-            {BUCKETS.map((b, i) => {
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-slate-200 bg-slate-50/70 px-2.5 py-2 xl:flex-nowrap">
+          <div role="tablist" aria-label="Claim lifecycle" className="flex flex-wrap items-center gap-1.5 xl:flex-nowrap">
+            {BUCKETS.map((b) => {
               const on = bucket === b.key;
               const st = bucketStats[b.key];
               return (
@@ -876,29 +876,18 @@ export default function ODWorkQueue() {
                   type="button"
                   aria-selected={on}
                   onClick={() => setBucket(b.key)}
-                  className={`relative flex h-8 flex-none items-center gap-1.5 rounded-lg border bg-white pl-1.5 pr-1.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition ${
+                  title={`${b.label} – ${st.n} claims`}
+                  className={`relative flex h-8 flex-none items-center rounded-lg border bg-white px-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition ${
                     on ? "border-teal-600 ring-2 ring-teal-600/15" : "border-slate-200 hover:border-slate-300 hover:shadow-[0_2px_6px_rgba(15,23,42,0.08)]"
                   }`}
                 >
-                  <span
-                    className={`grid h-5 w-5 flex-none place-items-center rounded-full text-[11px] font-bold ${
-                      on ? "bg-teal-700 text-white" : "bg-slate-200 text-slate-600"
-                    }`}
-                  >
-                    {b.key === "all" ? <Layers className="h-3 w-3" aria-hidden="true" /> : i}
-                  </span>
                   <span className={`whitespace-nowrap text-[12.5px] font-semibold ${on ? "text-teal-900" : "text-slate-700"}`}>{b.label}</span>
-                  <span
-                    className={`flex-none rounded-full px-1.5 text-[11.5px] font-bold leading-[18px] ${on ? "bg-teal-700 text-white" : "bg-white text-slate-700 ring-1 ring-inset ring-slate-200"}`}
-                  >
-                    {st.n}
-                  </span>
                 </button>
               );
             })}
           </div>
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="ml-auto flex flex-none flex-wrap items-center gap-2 xl:flex-nowrap">
             {/* Text filter chip – set when an alert is clicked (search itself is in the header) */}
             {q && (
               <span className="flex h-8 min-w-0 items-center gap-1 rounded-full border border-teal-600 bg-teal-50 pl-3 pr-1 text-[12px] font-semibold text-teal-900">
