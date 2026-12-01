@@ -25,14 +25,13 @@ const TONE = { red: "text-red-700", amber: "text-amber-800", green: "text-emeral
 function Section({ title, items, more = [], links = [], onEdit, empty }) {
   const [open, setOpen] = useState(false);
   const shown = (open ? [...items, ...more] : items).filter(Boolean);
-  // row-major across three columns (1 2 3 / 4 5 6 …) – the middle column is tinted
-  const cols = [[], [], []];
-  shown.forEach((it, i) => cols[i % 3].push(it));
   const id = `cd-${title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-1.5">
-      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
-        <h3 id={id} className="text-[13px] font-semibold text-[#0B1F3A]">
+    // one card per area; heading with a short teal bar, links on the right, fields underneath
+    <section aria-labelledby={id} className="@container overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-1.5">
+        <h3 id={id} className="flex items-center gap-2 text-[13.5px] font-semibold text-[#0B1F3A]">
+          <span className="h-4 w-[3px] rounded-full bg-teal-600" aria-hidden="true" />
           {title}
         </h3>
         <div className="flex flex-wrap items-center gap-3 text-[12px] font-medium">
@@ -62,26 +61,21 @@ function Section({ title, items, more = [], links = [], onEdit, empty }) {
           )}
         </div>
       </div>
-      <div id={`${id}-grid`} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div id={`${id}-grid`}>
         {empty ? (
           <p className="px-3 py-3 text-[12.5px] text-slate-500">{empty}</p>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-3">
-            {cols.map((col, ci) => (
-              <dl key={ci} className={`flex flex-col px-3 py-1.5 ${ci === 1 ? "bg-teal-50/60" : ""} ${ci > 0 ? "border-t border-slate-100 lg:border-l lg:border-t-0" : ""}`}>
-                {col.map(([k, v, opt = {}]) => (
-                  <div key={k} className="flex min-h-9 items-start justify-between gap-3 py-1.5">
-                    <dt className="pt-px text-[12px] leading-4 text-slate-500">{k}</dt>
-                    <dd
-                      className={`max-w-[62%] text-right text-[12.5px] font-semibold leading-4 ${opt.tone ? TONE[opt.tone] : "text-slate-900"} ${opt.mono ? "font-mono text-[12px]" : ""}`}
-                    >
-                      {v ?? "–"}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+          // label above value, four to a row, left aligned – reads top-to-bottom like a form
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3.5 px-4 py-3.5 @xl:grid-cols-3 @3xl:grid-cols-4 @5xl:grid-cols-5">
+            {shown.map(([k, v, opt = {}]) => (
+              <div key={k} className="min-w-0">
+                <dt className="text-[12px] leading-4 text-slate-500">{k}</dt>
+                <dd className={`mt-0.5 break-words text-[13px] font-medium leading-5 ${opt.tone ? TONE[opt.tone] : "text-slate-900"} ${opt.mono ? "font-mono text-[12.5px]" : ""}`}>
+                  {v ?? "–"}
+                </dd>
+              </div>
             ))}
-          </div>
+          </dl>
         )}
       </div>
     </section>

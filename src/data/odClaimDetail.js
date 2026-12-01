@@ -460,6 +460,15 @@ export function getClaimDetail(claimNo) {
     }
   }
   if (step >= 7) push(Math.max(6, row.ageDays - 1), "11:00", "Payment requested", "Karthik Subramanian", `NEFT to ${garage?.name || row.insured}`);
+  // calls, reminders and notes – the Notes tab of the Claim 360 Activity drawer
+  const upto = (d) => Math.max(0, Math.min(d, row.ageDays));
+  if (!isNbnr && row.ageDays >= 1)
+    push(upto(1), "11:20", "Call logged", "Karthik Subramanian", `Spoke to ${row.insured} – vehicle at ${garage?.name || "the garage"}; photos to come on WhatsApp`);
+  if (row.pendingWith === "Insured" || row.stage === "Documents pending") {
+    push(upto(3), "10:05", "Reminder sent", "System (auto)", `SMS & email to the insured – ${row.nextAction.replace(/^follow up\s*/i, "")}`);
+    if (row.ageDays >= 5) push(upto(5), "16:30", "Note added", "Karthik Subramanian", "Insured says the driver has the DL; will upload by tomorrow");
+  }
+  if (isNbnr) push(upto(1), "12:15", "Note added", "Karthik Subramanian", "Asked PAS to confirm premium realisation before registration");
   row.flags.forEach((f) => push(1, "09:00", `Flag raised: ${f}`, "System (rules)", f === "Fraud flag" ? "Theft within 30 days of policy inception" : f));
   if (row.closure) {
     const c = row.closure;

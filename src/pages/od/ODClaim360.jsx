@@ -36,6 +36,15 @@ import {
   Pencil,
   ClipboardCheck,
   Calculator,
+  ShieldCheck,
+  FolderOpen,
+  MessageSquare,
+  IndianRupee,
+  PanelRightOpen,
+  Gavel,
+  Wallet,
+  Plus,
+  PanelRightClose,
 } from "lucide-react";
 import ODShell from "../../components/layout/ODShell";
 import { TAT_STAGES, needsIps } from "../../data/odHandlerMock";
@@ -71,17 +80,69 @@ const STAGE_TAT = {
   Payment: "Delivery order → Payment",
 };
 
+// Left-rail stage icons, in lifecycle order: Intake · Survey / Investigation · Assessment · Decision · Settlement
+const STAGE_ICONS = [FileText, ClipboardCheck, Calculator, Gavel, Wallet];
+
+// Work tabs – the claim timeline moved into the Activity drawer (right), so it is not a tab any more
 const TABS = [
-  { key: "details", label: "Claim details" },
-  { key: "docs", label: "Documents" },
-  { key: "queries", label: "Queries" },
-  { key: "reserve", label: "Reserve & payments" },
-  { key: "timeline", label: "Timeline" },
+  { key: "details", label: "Claim details", icon: ShieldCheck },
+  { key: "docs", label: "Documents", icon: FolderOpen },
+  { key: "queries", label: "Queries", icon: MessageSquare },
+  { key: "reserve", label: "Reserve & payments", icon: IndianRupee },
 ];
 
 /* ------------------------------------------------------------------ */
 /* Building blocks                                                     */
 /* ------------------------------------------------------------------ */
+
+// Header strip column – small label, then one or two lines; columns are split by a thin rule
+function HeadCol({ label, children, className = "" }) {
+  return (
+    <div className={`min-w-0 border-slate-200 sm:border-l sm:px-4 ${className}`}>
+      <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
+      <div className="mt-1 text-[13px] leading-5 text-slate-800">{children}</div>
+    </div>
+  );
+}
+
+// Stage TAT in the tab bar: time left (minus = over) in the SLA colour, stage target and state underneath
+function TatBlock({ sla, target, stage, closed, hold }) {
+  if (closed || hold)
+    return (
+      <span className="flex items-center gap-2 px-4 text-[12px] text-slate-600">
+        <Clock className="h-4 w-4 text-slate-500" aria-hidden="true" />
+        {closed ? "SLA stopped – claim closed" : "SLA paused – on hold"}
+      </span>
+    );
+  const m = /(\d+)\s*([dhm])/.exec(sla.label || "");
+  const tone = { breach: "text-red-700", risk: "text-amber-700", ok: "text-emerald-700" }[sla.status];
+  const state = { breach: "Breached", risk: "At risk", ok: "On track" }[sla.status];
+  return (
+    <span className="flex items-center gap-2 px-4" title={`${stage || "Stage"} SLA – ${sla.label}`}>
+      <Clock className={`h-4 w-4 flex-none ${tone}`} aria-hidden="true" />
+      <span className="leading-tight">
+        <span className={`block text-[14px] font-bold tabular-nums ${tone}`}>
+          {m ? `${sla.status === "breach" ? "−" : ""}${m[1]}${m[2]}` : sla.label}
+          <span className="ml-1 text-[11.5px] font-medium text-slate-500">
+            {sla.status === "breach" ? "over" : "left"}
+            {target ? ` · target ${target}d` : ""}
+          </span>
+        </span>
+        <span className={`block text-[11.5px] font-medium ${tone}`}>{state}{stage ? ` · ${stage}` : ""}</span>
+      </span>
+    </span>
+  );
+}
+
+// who made an entry → role chip in the Notes list of the Activity drawer
+function roleOf(by = "") {
+  if (/system/i.test(by)) return { label: "System", cls: "bg-slate-100 text-slate-700" };
+  if (/manager|head|approver/i.test(by)) return { label: "Claims manager", cls: "bg-violet-50 text-violet-800" };
+  if (/surveyor|ips/i.test(by)) return { label: "Surveyor", cls: "bg-amber-50 text-amber-900" };
+  if (/finance/i.test(by)) return { label: "Finance", cls: "bg-sky-50 text-sky-800" };
+  if (/insured|customer|call centre|portal/i.test(by)) return { label: "Insured / channel", cls: "bg-emerald-50 text-emerald-800" };
+  return { label: "Claims handler", cls: "bg-teal-50 text-teal-800" };
+}
 function Card({ title, action, children, className = "" }) {
   return (
     <section className={`rounded-lg border border-slate-200 bg-white ${className}`}>
@@ -124,10 +185,38 @@ function SlaChip({ sla }) {
     ok: { cls: "bg-emerald-50 text-emerald-800 ring-emerald-200", Icon: CheckCircle2 },
   };
   const { cls, Icon } = map[sla.status];
+  // same reading as the queue's TAT / SLA column: time left (minus = breached) · state
+  const m = /(\d+)\s*([dhm])/.exec(sla.label || "");
+  const state = { breach: "Breached", risk: "At risk", ok: "On track" }[sla.status];
   return (
-    <span className={`${CHIP} ring-1 ring-inset ${cls}`}>
+    <span className={`${CHIP} ring-1 ring-inset ${cls}`} title={`SLA – ${sla.label}`}>
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-      SLA · {sla.label}
+      {m ? (
+        <>
+          <span className="font-bold tabular-nums">{`${sla.status === "breach" ? "−" : ""}${m[1]}${m[2]}`}</span>
+          <span className="font-medium">{state}</span>
+        </>
+      ) : (
+        <span>{sla.label}</span>
+      )}
+    </span>
+  );
+}
+
+// Work status of the claim (same chip as My Work Queue)
+const WORK_TONE = {
+  "Not started": "bg-slate-100 text-slate-700 ring-slate-300",
+  "In progress": "bg-sky-50 text-sky-800 ring-sky-200",
+  Returned: "bg-rose-50 text-rose-800 ring-rose-200",
+  Resubmitted: "bg-violet-50 text-violet-800 ring-violet-200",
+};
+function WorkStatusChip({ c }) {
+  if (!c.status) return null;
+  const tip =
+    c.status === "Returned" ? `Returned by ${c.statusBy}: ${c.statusNote}` : c.status === "Resubmitted" ? `Resubmitted to ${c.statusBy}: ${c.statusNote}` : c.status;
+  return (
+    <span title={tip} className={`${CHIP} ring-1 ring-inset ${WORK_TONE[c.status]}`}>
+      {c.status}
     </span>
   );
 }
@@ -302,29 +391,6 @@ function StagePanels({ panel, setPanel, events, journey, index, className = "lg:
   return null;
 }
 
-// Current stage: the same bar above the work tabs (no "Back" – this is the current stage)
-function CurrentStageBar({ c, index, label, timeline, journey, onUpload }) {
-  const [panel, setPanel] = useState(null);
-  const toggle = (k) => setPanel((p) => (p === k ? null : k));
-  useEffect(() => {
-    if (!panel) return undefined;
-    const onKey = (e) => e.key === "Escape" && setPanel(null);
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [panel]);
-  const events = eventsOfStage(timeline, index, true);
-  const status = c.lifecycle?.closed
-    ? "Closed"
-    : `In progress${c.pendingWith ? ` · pending with ${c.pendingWith}` : ""}${c.sla?.label ? ` · ${c.sla.label}` : ""}`;
-  return (
-    <div className="relative z-20">
-      <Card>
-        <StageBarHeader index={index} label={label} status={status} panel={panel} toggle={toggle} count={events.length} onUpload={onUpload} />
-      </Card>
-      <StagePanels panel={panel} setPanel={setPanel} events={events} journey={journey} index={index} className="lg:right-3 lg:top-full lg:mt-1" />
-    </div>
-  );
-}
 
 // Line-item table inside a stage card (Assessment: part-wise assessment)
 function StageTable({ t }) {
@@ -1050,6 +1116,22 @@ function ClaimPage() {
   const [viewStage, setViewStage] = useState(null); // index of a completed lifecycle stage being viewed, or null
   const [toast, setToast] = useState("");
   const [modal, setModal] = useState(null); // "note" | "docs"
+  // Activity drawer (right): Notes · Timeline · Checks – closed by default, remembered between claims
+  const [drawer, setDrawerState] = useState(() => {
+    try {
+      return localStorage.getItem("smartclaims-c360-drawer") || "";
+    } catch {
+      return "";
+    }
+  });
+  const setDrawer = (v) => {
+    setDrawerState(v);
+    try {
+      localStorage.setItem("smartclaims-c360-drawer", v);
+    } catch {
+      /* ignore */
+    }
+  };
   const [note, setNote] = useState("");
   const [docPick, setDocPick] = useState([]);
   // Phase 2A – claim status (NBNR resolve, withdraw, close without payment, reopen, hold): catalogue 16, 21, 131, 134, 162
@@ -1263,6 +1345,8 @@ function ClaimPage() {
     `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)
   );
   // claim journey for the timeline (Timeline tab + stage view): steps with team, SLA status and regulatory basis
+  // Notes tab of the Activity drawer: notes, calls, reminders, queries and messages – newest first
+  const notesFeed = timeline.filter((e) => /note|call|remind|query|sms|email|whatsapp|acknowledg|follow/i.test(e.event));
   const journey = claimJourney(c, timeline, {
     closedEvent: st.closed && statusNow?.at ? { date: statusNow.at, time: "17:00", event: "Claim closed", by: statusNow.decidedBy || "System", detail: [statusNow.reason, statusNow.remarks].filter(Boolean).join(" · ") } : null,
   });
@@ -1274,6 +1358,7 @@ function ClaimPage() {
     const state = i < cur ? "done" : i === cur ? (c.lifecycle.hold ? "hold" : "active") : "todo";
     return {
       label: st.label,
+      icon: STAGE_ICONS[i],
       state,
       status: state === "done" ? "Completed" : state === "todo" ? "Not started" : c.lifecycle.note,
       // Completed stages open a read-only view; the current stage returns to the normal page; later stages are locked
@@ -1365,7 +1450,8 @@ function ClaimPage() {
     !flow.siu &&
     !flow.decision &&
     assessedReady &&
-    ((c.stage === "Assessment" || c.stage === "Documents pending") ? true : c.stage === "Approval" && /me \(handler\)/i.test(c.pendingWith || ""));
+    // no decision while documents are still pending – assess first, decide once the file is complete
+    (c.stage === "Assessment" ? true : c.stage === "Approval" && /me \(handler\)/i.test(c.pendingWith || ""));
   function scheduleInspection(rec) {
     setFlowDialog(null);
     setSurveyRec({ ...rec, events: [{ ...nowStamp(), event: "Inspection scheduled", by: HANDLER, detail: `${dt(rec.visitDate)} ${rec.time} · ${rec.location} · report due ${dt(rec.reportDue)}` }] });
@@ -1536,24 +1622,6 @@ function ClaimPage() {
   }
 
   // shared by the summary and the work view
-  const claimChips = (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[15px] font-semibold leading-6 tracking-wide text-[#0B1F3A] tabular-nums">{c.claimNo}</span>
-              {/* Closed claims show the closure type instead of the stage; SLA stops once closed or on hold */}
-              <span className={`${CHIP} ${st.closed ? "bg-slate-200 text-slate-800" : "bg-[#0B1F3A] text-white"}`}>
-                {CLOSED_CHIP[st.state] || c.stage}
-              </span>
-              {st.hold && <span className={`${CHIP} bg-amber-100 text-amber-900`}>On hold</span>}
-              {!st.closed && !st.hold && <SlaChip sla={c.sla} />}
-              {!st.closed && !st.hold && c.dueToday && <span className={`${CHIP} bg-teal-50 text-teal-800`}>Due today</span>}
-              {c.flags.map((f) => (
-                <span key={f} className={`${CHIP} ${f === "Fraud flag" ? "bg-red-600 text-white" : "bg-slate-100 text-slate-700"}`}>
-                  {f}
-                </span>
-              ))}
-              {c.loss.catEvent && <span className={`${CHIP} bg-sky-50 text-sky-800`}>CAT event</span>}
-            </div>
-  );
   const keyFacts = (
     <>
           {/* Row 2: key facts – one line each, same font, same baseline */}
@@ -1564,15 +1632,15 @@ function ClaimPage() {
               ["Make / model", c.vehicle.makeModel],
               ["Loss type", c.lossType],
               ["Loss date", dt(c.lossDate)],
-              ["Claim raised", dt(c.regDate)],
               ["Reserve", inr(c.reserve), true],
+              ["Policy", c.policy.status, false, c.policy.status === "In force" ? "text-emerald-700 font-semibold" : "text-amber-800 font-semibold"],
               ["Pending with", c.pendingWith],
               ["Age", `${c.ageDays} days`],
-            ].map(([k, v, strong]) => (
+            ].map(([k, v, strong, tone]) => (
               <div key={k} className="flex-none">
                 <dt className="whitespace-nowrap text-[11px] font-medium uppercase leading-4 tracking-wide text-slate-500">{k}</dt>
                 <dd
-                  className={`mt-0.5 whitespace-nowrap text-[13px] leading-5 tabular-nums ${strong ? "font-semibold text-slate-900" : "text-slate-800"}`}
+                  className={`mt-0.5 whitespace-nowrap text-[13px] leading-5 tabular-nums ${tone || (strong ? "font-semibold text-slate-900" : "text-slate-800")}`}
                   title={String(v)}
                 >
                   {v}
@@ -1581,15 +1649,6 @@ function ClaimPage() {
             ))}
           </dl>
     </>
-  );
-  const policyChip = (
-              <span
-                className={`${CHIP} ${c.policy.status === "In force" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}
-                title={c.policy.policyNo}
-              >
-                {c.policy.status === "In force" ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Clock className="h-3.5 w-3.5" aria-hidden="true" />}
-                Policy · {c.policy.status}
-              </span>
   );
   const nextActionRow = (
     <>
@@ -1601,6 +1660,12 @@ function ClaimPage() {
             <span className="truncate text-slate-700" title={c.nextAction}>
               {st.hold ? `Review on ${dt(statusRec.reviewDate)} – then release the hold` : c.nextAction}
             </span>
+            {!st.hold && c.dueToday && <span className="flex-none rounded bg-amber-100 px-1.5 text-[11.5px] font-semibold leading-[18px] text-amber-900">Due today</span>}
+            {c.status === "Returned" && (
+              <span className="ml-auto truncate text-[12px] text-rose-800" title={`Returned by ${c.statusBy}`}>
+                Returned by {c.statusBy}: {c.statusNote}
+              </span>
+            )}
           </div>
           )}
     </>
@@ -1630,8 +1695,8 @@ function ClaimPage() {
                   {CLOSED_CHIP[st.state] || c.stage}
                 </span>
                 {st.hold && <span className={`${CHIP} bg-amber-100 text-amber-900`}>On hold</span>}
+                {!st.closed && !st.hold && <WorkStatusChip c={c} />}
                 {!st.closed && !st.hold && <SlaChip sla={c.sla} />}
-                {!st.closed && !st.hold && c.dueToday && <span className={`${CHIP} bg-teal-50 text-teal-800`}>Due today</span>}
                 {c.flags.map((f) => (
                   <span key={f} className={`${CHIP} ${f === "Fraud flag" ? "bg-red-600 text-white" : "bg-slate-100 text-slate-700"}`}>
                     {f}
@@ -1640,8 +1705,6 @@ function ClaimPage() {
                 {c.loss.catEvent && <span className={`${CHIP} bg-sky-50 text-sky-800`}>CAT event</span>}
               </div>
               <div className="flex flex-wrap items-center justify-end gap-1.5">
-                {policyChip}
-                <span className="mx-0.5 h-5 w-px bg-slate-200" aria-hidden="true" />
                 <button
                   type="button"
                   onClick={() => goWork(false)}
@@ -1704,87 +1767,144 @@ function ClaimPage() {
           </button>
         </div>
 
-        {/* ---------------- Claim header ---------------- */}
+        {/* ---------------- Claim header strip ----------------
+            Claim & insured | Policy | Cover | Vehicle | Loss & intimation | stage-status + actions */}
         <Card>
-          {/* Row 1: claim no + status chips (left) · actions (edit mode only) + policy status (right) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
-            {claimChips}
-            <div className="flex flex-wrap items-center justify-end gap-1.5">
-              {/* Actions show only in edit mode (paper-and-pen icon in My Work Queue) */}
+          <div className="flex flex-wrap items-start gap-x-0 gap-y-3 px-4 py-3 xl:flex-nowrap">
+            <div className="min-w-[210px] flex-none pr-5">
+              <p className="text-[17px] font-bold leading-6 tracking-wide text-[#0B1F3A] tabular-nums">{c.claimNo}</p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-2">
+                <span className="text-[14px] font-semibold text-slate-900">{c.insured}</span>
+                <span className="rounded-md border border-teal-600/40 bg-teal-50 px-1.5 text-[11.5px] font-semibold leading-5 text-teal-800">{c.lossType}</span>
+              </p>
+              <p className="mt-0.5 text-[12px] text-slate-600">
+                <span className="font-mono font-semibold text-slate-800">{c.regNo}</span> · {c.vehicle.makeModel}
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-slate-600">
+                <span>{c.ageDays} days old</span>
+                <span aria-hidden="true">•</span>
+                <span className="rounded bg-sky-50 px-1.5 font-semibold leading-[18px] text-sky-800" title="Intimation channel">{c.loss.intimationChannel}</span>
+                {c.flags.map((f) => (
+                  <span key={f} className={`rounded px-1.5 font-semibold leading-[18px] ${f === "Fraud flag" ? "bg-red-600 text-white" : "bg-slate-100 text-slate-700"}`}>
+                    {f}
+                  </span>
+                ))}
+                {c.loss.catEvent && <span className="rounded bg-sky-50 px-1.5 font-semibold leading-[18px] text-sky-800">CAT event</span>}
+              </p>
+            </div>
+            <HeadCol label="Policy number">
+              <p className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[12.5px] font-semibold text-slate-900">{c.policy.policyNo}</span>
+                <span className={`rounded px-1.5 text-[11px] font-bold uppercase leading-[18px] ${c.policy.status === "In force" ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200"}`}>
+                  {c.policy.status}
+                </span>
+              </p>
+              <p className="text-[12px] text-slate-600">Private Car Package · Comprehensive</p>
+            </HeadCol>
+            <HeadCol label="Cover">
+              <p className="font-semibold text-slate-900">
+                IDV {inr(c.policy.idv)} <span className="font-normal text-slate-400">•</span> Ded {inr(c.policy.compulsoryDeductible + (c.policy.voluntaryDeductible || 0))}
+              </p>
+              <p className="text-[12px] text-slate-600" title={c.policy.addOns?.length ? `Add-ons: ${c.policy.addOns.join(", ")}` : "No add-ons"}>
+                {c.policy.addOns?.length ? `${c.policy.addOns[0]}${c.policy.addOns.length > 1 ? ` +${c.policy.addOns.length - 1} add-ons` : ""}` : "No add-ons"} · till {dt(c.policy.periodTo)}
+              </p>
+            </HeadCol>
+            <HeadCol label="Loss / intimation" className="flex-none">
+              <p className="grid grid-cols-[auto_auto] gap-x-2 whitespace-nowrap text-[12.5px]">
+                <span className="text-slate-500">DOL</span>
+                <span className="font-semibold tabular-nums text-slate-900">{dt(c.lossDate)}</span>
+                <span className="text-slate-500">DOI</span>
+                <span className="font-semibold tabular-nums text-slate-900">{dt(c.regDate)}</span>
+              </p>
+            </HeadCol>
+            <HeadCol label="Reserve" className="flex-none">
+              <p className="font-semibold tabular-nums text-slate-900">{inr(c.reserve)}</p>
+              <p className="whitespace-nowrap text-[12px] text-slate-600">Pending with {c.pendingWith}</p>
+            </HeadCol>
+            {/* right: where the claim stands + what the handler can do */}
+            <div className="ml-auto flex flex-none flex-col items-end gap-2 pl-5">
+              <span
+                className={`rounded-md px-2.5 py-1 text-[12px] font-semibold leading-4 ${
+                  st.closed ? "bg-slate-200 text-slate-800" : st.hold ? "bg-amber-100 text-amber-900" : c.status === "Returned" ? "bg-rose-50 text-rose-800 ring-1 ring-inset ring-rose-200" : "bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200"
+                }`}
+                title={c.status === "Returned" ? `Returned by ${c.statusBy}: ${c.statusNote}` : undefined}
+              >
+                {CLOSED_CHIP[st.state] || c.stage}
+                {!st.closed && ` – ${st.hold ? "On hold" : c.status || "In progress"}`}
+              </span>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
               {editMode && (
                 <>
-                <ActionButton icon={StickyNote} onClick={() => setModal("note")} compact>
-                  Add note
-                </ActionButton>
-                {active && (
-                  <>
-                <ActionButton icon={FilePlus2} onClick={() => setModal("docs")} compact>
-                  Request documents
-                </ActionButton>
-                <ActionButton icon={Upload} onClick={() => setWorkDialog("upload")} compact>
-                  Upload
-                </ActionButton>
-                {/* Handler = surveyor: only CAT / theft / total-loss claims need an external surveyor (IPS) */}
-                {c.stage === "Registered" && needsIps(c) && (
+                {active && c.stage === "Registered" && needsIps(c) && (
                   <ActionButton icon={UserCheck} onClick={() => setSurveyDialog(true)} primary>
                     Appoint surveyor (IPS)
                   </ActionButton>
                 )}
-                {c.stage === "Registered" && !needsIps(c) && (
+                {active && c.stage === "Registered" && !needsIps(c) && (
                   <ActionButton icon={UserCheck} onClick={() => setFlowDialog("inspect")} primary>
                     Schedule inspection
                   </ActionButton>
                 )}
-                {c.stage === "Survey pending" && !flow.report && (
+                {active && c.stage === "Survey pending" && !flow.report && (
                   <ActionButton icon={ClipboardCheck} onClick={() => setFlowDialog("report")} primary>
                     {needsIps(c) ? "Record IPS survey report" : "Submit survey report"}
                   </ActionButton>
                 )}
-                {c.stage === "NBNR" && (
+                {active && c.stage === "NBNR" && (
                   <ActionButton icon={CheckCircle2} onClick={() => setStatusAction("nbnr")} primary>
                     Resolve NBNR
                   </ActionButton>
                 )}
-                {canAssess && (
-                  <ActionButton icon={Calculator} onClick={() => setFlowDialog("assess")} primary={!fa}>
-                    {fa ? "Edit assessment" : "Assess the loss"}
-                  </ActionButton>
+                {canDecide ? (
+                  decisionAmt <= HANDLER_AUTHORITY ? (
+                    <ActionButton icon={CheckCircle2} onClick={approveSelf} primary>
+                      Approve within my authority
+                    </ActionButton>
+                  ) : (
+                    <ActionButton icon={Send} onClick={sendForApproval} primary>
+                      Send for approval
+                    </ActionButton>
+                  )
+                ) : (
+                  canAssess && (
+                    <ActionButton icon={Calculator} onClick={() => setFlowDialog("assess")} primary={!fa}>
+                      {fa ? "Edit assessment" : "Assess the loss"}
+                    </ActionButton>
+                  )
                 )}
-                {canDecide && decisionAmt <= HANDLER_AUTHORITY && (
-                  <ActionButton icon={CheckCircle2} onClick={approveSelf} primary>
-                    Approve within my authority
-                  </ActionButton>
-                )}
-                {canDecide && decisionAmt > HANDLER_AUTHORITY && (
-                  <ActionButton icon={Send} onClick={sendForApproval} primary>
-                    Send for approval
-                  </ActionButton>
-                )}
-                {flow.siu ? (
+                {flow.siu && (
                   <span className="flex h-7 items-center gap-1.5 rounded-md bg-amber-50 px-2.5 text-[12px] font-semibold text-amber-900 ring-1 ring-amber-200">
                     <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" /> Referred to SIU
                   </span>
-                ) : (
-                  <ActionButton icon={ShieldAlert} onClick={() => setFlowDialog("siu")}>
-                    Refer to SIU
-                  </ActionButton>
-                )}
-                  </>
                 )}
                 <ClaimActionsMenu
                   stage={c.stage}
                   rec={statusNow}
                   canChangeSurveyor={c.stage === "Survey pending" && !!c.survey.surveyor && needsIps(c)}
-                  onPick={(k) => (k === "surveyor" ? setSurveyDialog(true) : setStatusAction(k))}
+                  extra={[
+                    { key: "note", label: "Add note", Icon: StickyNote },
+                    ...(active
+                      ? [
+                          { key: "docs", label: "Request documents", Icon: FilePlus2, note: "From the insured, garage or financier" },
+                          ...(canDecide && canAssess ? [{ key: "assess", label: fa ? "Edit assessment" : "Assess the loss", Icon: Calculator }] : []),
+                          ...(!flow.siu ? [{ key: "siu", label: "Refer to SIU", Icon: ShieldAlert, note: "Suspected fraud – with reason" }] : []),
+                        ]
+                      : []),
+                  ]}
+                  onPick={(k) =>
+                    k === "note" ? setModal("note")
+                    : k === "docs" ? setModal("docs")
+                    : k === "assess" ? setFlowDialog("assess")
+                    : k === "siu" ? setFlowDialog("siu")
+                    : k === "surveyor" ? setSurveyDialog(true)
+                    : setStatusAction(k)
+                  }
                 />
-                  <span className="mx-0.5 h-5 w-px bg-slate-200" aria-hidden="true" />
                 </>
               )}
-              {policyChip}
+              </div>
             </div>
           </div>
-
-          {keyFacts}
 
           {/* Status after a claim action (hold, withdrawn, closed, waiting for approval, NBNR resolved) */}
           <ClaimStatusBanner rec={surveyed && statusNow?.state === "NBNR_CONVERTED" ? null : statusNow} />
@@ -1806,44 +1926,58 @@ function ClaimPage() {
           />
         ) : (
         <>
-        {/* current stage: same stage bar as a completed stage (Timeline · Activity · Upload) */}
-        {c.lifecycle.step < LIFECYCLE.length && (
-          <CurrentStageBar
-            c={c}
-            index={c.lifecycle.step}
-            label={LIFECYCLE[c.lifecycle.step].label}
-            timeline={timeline}
-            journey={journey}
-            onUpload={editMode && active ? () => setWorkDialog("upload") : undefined}
-          />
-        )}
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-2 lg:grid-cols-[minmax(0,1fr)_290px]">
+        {/* Work area: tabs + stage TAT + Activity drawer toggle; drawer opens on the right */}
+        <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-2 ${drawer ? "lg:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
           <Card>
-            <div role="tablist" aria-label="Claim sections" className="flex flex-wrap gap-1 border-b border-slate-100 px-2 py-1.5">
-              {TABS.map((t) => (
+            <div className="flex flex-wrap items-center justify-between gap-y-1 border-b border-slate-200 pl-2">
+            <div role="tablist" aria-label="Claim sections" className="flex flex-wrap">
+              {TABS.map((t) => {
+                const TabIcon = t.icon;
+                const on = tab === t.key;
+                const n = t.key === "docs" ? pendingDocs.length + toVerify.length : t.key === "queries" ? openQueries.length : 0;
+                return (
+                  <button
+                    key={t.key}
+                    role="tab"
+                    type="button"
+                    aria-selected={on}
+                    onClick={() => setTab(t.key)}
+                    className={`-mb-px flex h-11 items-center gap-2 border-b-2 px-3.5 text-[13px] font-semibold transition ${
+                      on ? "border-teal-700 text-teal-800" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"
+                    }`}
+                  >
+                    <TabIcon className="h-4 w-4" aria-hidden="true" />
+                    {t.key === "details" && settle ? "Settlement" : t.label}
+                    {n > 0 && <span className="rounded bg-amber-100 px-1.5 text-[11px] font-bold leading-[18px] text-amber-900">{n}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center divide-x divide-slate-200 py-1.5">
+              {(st.closed || c.lifecycle.step < LIFECYCLE.length) && (
+                <TatBlock sla={c.sla} target={tat?.target} stage={LIFECYCLE[c.lifecycle.step]?.label} closed={st.closed} hold={st.hold} />
+              )}
+              {editMode && active && (
+                <span className="px-2">
+                  <button type="button" onClick={() => setWorkDialog("upload")} className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-100">
+                    <Upload className="h-4 w-4" aria-hidden="true" /> Upload
+                  </button>
+                </span>
+              )}
+              <span className="px-2">
                 <button
-                  key={t.key}
-                  role="tab"
                   type="button"
-                  aria-selected={tab === t.key}
-                  onClick={() => setTab(t.key)}
-                  className={`flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium ${
-                    tab === t.key ? "bg-[#0B1F3A] text-white" : "text-slate-600 hover:bg-slate-100"
-                  }`}
+                  onClick={() => setDrawer(drawer ? "" : "notes")}
+                  aria-expanded={!!drawer}
+                  aria-controls="claim-activity"
+                  className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-semibold ${drawer ? "bg-teal-50 text-teal-800" : "text-slate-700 hover:bg-slate-100"}`}
                 >
-                  {t.key === "details" && settle ? "Settlement" : t.label}
-                  {t.key === "docs" && pendingDocs.length + toVerify.length > 0 && (
-                    <span className={`rounded px-1.5 text-[11px] font-semibold ${tab === t.key ? "bg-white/15" : "bg-amber-100 text-amber-900"}`}>
-                      {pendingDocs.length + toVerify.length}
-                    </span>
-                  )}
-                  {t.key === "queries" && openQueries.length > 0 && (
-                    <span className={`rounded px-1.5 text-[11px] font-semibold ${tab === t.key ? "bg-white/15" : "bg-amber-100 text-amber-900"}`}>
-                      {openQueries.length}
-                    </span>
-                  )}
+                  Activity
+                  <span className="rounded bg-slate-100 px-1.5 text-[11px] font-bold leading-[18px] text-slate-700">{timeline.length}</span>
+                  {drawer ? <PanelRightClose className="h-4 w-4" aria-hidden="true" /> : <PanelRightOpen className="h-4 w-4" aria-hidden="true" />}
                 </button>
-              ))}
+              </span>
+            </div>
             </div>
 
             {/* ===== Claim details – the whole claim, section by section ===== */}
@@ -2051,8 +2185,72 @@ function ClaimPage() {
               </div>
             )}
 
-            {/* ===== Timeline ===== */}
-            {tab === "timeline" && (
+          </Card>
+
+          {/* ---------------- Activity drawer: Notes · Timeline · Checks ---------------- */}
+          {drawer && (
+            <aside id="claim-activity" aria-label="Claim activity" className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white lg:sticky lg:top-2 lg:max-h-[calc(100vh-7rem)]">
+              <div className="flex flex-none items-center gap-1 border-b border-slate-100 p-1.5">
+                <div role="tablist" aria-label="Activity" className="flex flex-1 gap-1 rounded-lg bg-slate-100 p-0.5">
+                  {[
+                    ["notes", "Notes"],
+                    ["timeline", "Timeline"],
+                    ["checks", "Checks"],
+                  ].map(([k, l]) => (
+                    <button
+                      key={k}
+                      role="tab"
+                      type="button"
+                      aria-selected={drawer === k}
+                      onClick={() => setDrawer(k)}
+                      className={`h-8 flex-1 rounded-md text-[12.5px] font-semibold ${drawer === k ? "bg-white text-teal-800 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" onClick={() => setDrawer("")} aria-label="Close activity" className="grid h-8 w-8 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div tabIndex={0} className="min-h-0 flex-1 overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-700/40">
+                {drawer === "notes" && (
+                  <div className="px-3 py-3">
+                    {editMode && (
+                      <button type="button" onClick={() => setModal("note")} className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-teal-700 hover:underline">
+                        <span className="grid h-6 w-6 place-items-center rounded-full bg-teal-700 text-white">
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
+                        Add note
+                      </button>
+                    )}
+                    {notesFeed.length === 0 ? (
+                      <p className="text-[12.5px] text-slate-500">No notes, calls or reminders yet.</p>
+                    ) : (
+                      <ol className="relative ml-3 border-l border-dashed border-slate-300">
+                        {notesFeed.map((e, k) => {
+                          const r = roleOf(e.by);
+                          return (
+                            <li key={k} className="relative pb-4 pl-5 last:pb-1">
+                              <span className="absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full bg-teal-600 ring-2 ring-white" aria-hidden="true" />
+                              <span className={`inline-block rounded-full px-2 text-[11px] font-semibold leading-5 ${r.cls}`}>{r.label}</span>
+                              <p className="mt-1 text-[11.5px] tabular-nums text-slate-500">
+                                {dt(e.date)} · {e.time}
+                                {e.visibility && ` · visible to ${e.visibility.toLowerCase()}`}
+                              </p>
+                              <p className="text-[13px] font-semibold text-slate-900">{e.by}</p>
+                              <p className="text-[12.5px] text-slate-700">
+                                <span className="font-medium">{e.event}</span>
+                                {e.detail ? ` – ${e.detail}` : ""}
+                              </p>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+                  </div>
+                )}
+                {drawer === "timeline" && (
               <div>
               {/* Claim journey (single-lane timeline) by default; the full audit trail one click away */}
               <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
@@ -2098,11 +2296,9 @@ function ClaimPage() {
               </ol>
               )}
               </div>
-            )}
-          </Card>
-
-          {/* ---------------- Side panel ---------------- */}
-          <div className="flex flex-col gap-2">
+                )}
+                {drawer === "checks" && (
+                  <div className="flex flex-col gap-2 p-2">
             {tat && st.closed && (
               <Card title="Current stage TAT">
                 <p className="px-3 py-2 text-[12.5px] text-slate-600">Claim closed – SLA clock stopped.</p>
@@ -2125,7 +2321,7 @@ function ClaimPage() {
                   </div>
                   {c.pendingWith === "Insured" && (
                     <p className="mt-1.5 text-[12px] text-slate-500">
-                      Settlement SLA clock is paused while documents are with the insured. This stage&apos;s follow-up SLA still applies.
+                      The SLA clock keeps running while documents are with the insured – send a reminder every 3 days.
                     </p>
                   )}
                 </div>
@@ -2187,7 +2383,11 @@ function ClaimPage() {
               </ul>
               <p className="border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-500">Mobile and email are masked for privacy.</p>
             </Card>
-          </div>
+                  </div>
+                )}
+              </div>
+            </aside>
+          )}
         </div>
         </>
         )}

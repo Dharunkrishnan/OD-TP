@@ -336,16 +336,31 @@ export default function ODShell({ active = "dashboard", title, subtitle, headerS
                     >
                     <span className="relative flex flex-col items-center">
                       <span
-                        className={`relative z-10 grid h-7 w-7 flex-none place-items-center rounded-full text-[12px] font-bold transition ${circle} ${
+                        className={`relative z-10 grid h-8 w-8 flex-none place-items-center rounded-full text-[12px] font-bold transition ${circle} ${
                           st.selected
                             ? "outline outline-2 outline-offset-[3px] outline-white"
                             : clickable
                             ? "group-hover/step:outline group-hover/step:outline-2 group-hover/step:outline-offset-[3px] group-hover/step:outline-white/40 group-focus-visible/step:outline group-focus-visible/step:outline-2 group-focus-visible/step:outline-offset-[3px] group-focus-visible/step:outline-white/70"
                             : ""
                         }`}
+                        role={c ? "img" : undefined}
                         aria-label={c ? `${st.label}: ${st.status}` : undefined}
                       >
-                        {st.state === "done" ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : i + 1}
+                        {/* stage icon when the page gives one (Claim 360); done stages get a small tick badge */}
+                        {st.icon ? (
+                          <>
+                            <st.icon className="h-4 w-4" aria-hidden="true" />
+                            {st.state === "done" && (
+                              <span className="absolute -bottom-0.5 -right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-white text-teal-700 ring-1 ring-teal-500">
+                                <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />
+                              </span>
+                            )}
+                          </>
+                        ) : st.state === "done" ? (
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          i + 1
+                        )}
                       </span>
                       {!last && (
                         <span
