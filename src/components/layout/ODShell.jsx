@@ -429,7 +429,8 @@ export default function ODShell({ active = "dashboard", title, subtitle, headerS
         <div className="border-t border-white/10 px-2 py-3">
           {[
             { label: "Help & SOPs", Icon: HelpCircle, onClick: undefined },
-            { label: "Sign out", Icon: LogOut, onClick: handleLogout },
+            // inside a claim the rail is for the claim only – sign out stays in the profile menu (top right)
+            ...(claimNav ? [] : [{ label: "Sign out", Icon: LogOut, onClick: handleLogout }]),
           ].map(({ label, Icon, onClick }) => (
             <button
               key={label}
