@@ -41,6 +41,12 @@ import {
   MessageSquare,
   IndianRupee,
   PanelRightOpen,
+  Hash,
+  Tag,
+  MapPin,
+  CalendarClock,
+  Info,
+  ChevronDown,
   Gavel,
   Wallet,
   Plus,
@@ -1117,6 +1123,7 @@ function ClaimPage() {
   const [toast, setToast] = useState("");
   const [modal, setModal] = useState(null); // "note" | "docs"
   // Activity drawer (right): Notes · Timeline · Checks – closed by default, remembered between claims
+  const [infoOpen, setInfoOpen] = useState(false); // "Claim information" summary under the header
   const [drawer, setDrawerState] = useState(() => {
     try {
       return localStorage.getItem("smartclaims-c360-drawer") || "";
@@ -1650,26 +1657,72 @@ function ClaimPage() {
           </dl>
     </>
   );
-  const nextActionRow = (
+  // Claim information – a short summary of the claim, opened from the bar under the header.
+  // 18 rows → 9 + 9 in two columns (6 + 6 + 6 in three), so the columns end level
+  const INFO = [
+    { icon: CircleDot, tone: "amber", label: "Next action", value: st.hold ? `Review on ${dt(statusRec.reviewDate)} – then release the hold` : c.nextAction, strong: true },
+    { icon: Hash, tone: "sky", label: "Claim number", value: c.claimNo, mono: true },
+    { icon: Hash, tone: "sky", label: "Policy number", value: c.policy.policyNo, mono: true },
+    { icon: Car, tone: "teal", label: "Vehicle number", value: c.regNo, mono: true },
+    { icon: Car, tone: "teal", label: "Make / model", value: c.vehicle.makeModel },
+    { icon: Car, tone: "teal", label: "Chassis number", value: c.vehicle.chassis, mono: true },
+    { icon: Car, tone: "teal", label: "Engine number", value: c.vehicle.engine, mono: true },
+    { icon: Tag, tone: "teal", label: "Loss type", value: `${c.lossType}${c.loss.cause ? ` – ${c.loss.cause}` : ""}` },
+    { icon: MapPin, tone: "amber", label: "Place of loss", value: c.loss.place },
+    { icon: CalendarClock, tone: "amber", label: "Date of loss", value: `${dt(c.lossDate)}${c.loss.time ? `, ${c.loss.time}` : ""}` },
+    { icon: CalendarClock, tone: "amber", label: "Intimated on", value: `${dt(c.regDate)}${c.loss.intimationTime ? `, ${c.loss.intimationTime}` : ""} · ${c.loss.intimationChannel}` },
+    { icon: Wallet, tone: "sky", label: "Garage estimate", value: c.survey.estimate ? inr(c.survey.estimate) : "Not received yet" },
+    { icon: Wallet, tone: "sky", label: "Reserve (net liability)", value: inr(c.reserve) },
+    { icon: ShieldCheck, tone: "amber", label: "IDV", value: inr(c.policy.idv) },
+    { icon: Wrench, tone: "teal", label: "Garage", value: c.garage ? `${c.garage.name} · ${c.garage.type}` : "Not chosen yet" },
+    { icon: ShieldCheck, tone: "amber", label: "Policy type", value: "Private Car Package – Comprehensive" },
+    { icon: CalendarClock, tone: "sky", label: "Policy period", value: `${dt(c.policy.periodFrom)} – ${dt(c.policy.periodTo)}` },
+    { icon: FileText, tone: "teal", label: "Add-ons", value: c.policy.addOns?.length ? c.policy.addOns.join(", ") : "None" },
+  ];
+  const INFO_TONE = { sky: "bg-sky-50 text-sky-700", teal: "bg-teal-50 text-teal-700", amber: "bg-amber-50 text-amber-700" };
+
+  // Bar under the header: "Claim information" toggle on the left, the handler's buttons on the right
+  const nextActionBar = (actions) => (
     <>
-          {/* Row 3: next action */}
-          {active && (
-          <div className="flex items-center gap-2 border-t border-slate-100 bg-amber-50/60 px-4 py-2 text-[12.5px] leading-5">
-            <CircleDot className="h-4 w-4 flex-none text-amber-700" aria-hidden="true" />
-            <span className="font-semibold text-slate-800">Next action:</span>
-            <span className="truncate text-slate-700" title={c.nextAction}>
-              {st.hold ? `Review on ${dt(statusRec.reviewDate)} – then release the hold` : c.nextAction}
-            </span>
-            {!st.hold && c.dueToday && <span className="flex-none rounded bg-amber-100 px-1.5 text-[11.5px] font-semibold leading-[18px] text-amber-900">Due today</span>}
-            {c.status === "Returned" && (
-              <span className="ml-auto truncate text-[12px] text-rose-800" title={`Returned by ${c.statusBy}`}>
-                Returned by {c.statusBy}: {c.statusNote}
-              </span>
-            )}
-          </div>
-          )}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-slate-100 bg-slate-50/70 px-3 py-1.5 text-[12.5px] leading-5">
+        <button
+          type="button"
+          onClick={() => setInfoOpen((v) => !v)}
+          aria-expanded={infoOpen}
+          aria-controls="claim-info"
+          className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold text-[#0B1F3A] hover:bg-white"
+        >
+          <Info className="h-4 w-4 text-teal-700" aria-hidden="true" />
+          Claim information
+          <ChevronDown className={`h-4 w-4 text-slate-500 transition ${infoOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+        </button>
+        {!st.closed && !st.hold && c.dueToday && <span className="flex-none rounded bg-amber-100 px-1.5 text-[11.5px] font-semibold leading-[18px] text-amber-900">Due today</span>}
+        {c.status === "Returned" && (
+          <span className="truncate text-[12px] text-rose-800" title={`Returned by ${c.statusBy}`}>
+            Returned by {c.statusBy}: {c.statusNote}
+          </span>
+        )}
+        {actions && <div className="ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
+      </div>
+      {infoOpen && (
+        <dl id="claim-info" className="grid grid-cols-1 gap-x-8 gap-y-1 border-t border-slate-100 px-4 py-3 md:grid-cols-2 2xl:grid-cols-3">
+          {INFO.map((it) => {
+            const I = it.icon;
+            return (
+              <div key={it.label} className="grid grid-cols-[32px_150px_minmax(0,1fr)] items-center gap-x-2 py-1">
+                <span className={`grid h-8 w-8 place-items-center rounded-full ${INFO_TONE[it.tone]}`} aria-hidden="true">
+                  <I className="h-4 w-4" />
+                </span>
+                <dt className="text-[12.5px] font-medium text-slate-500">{it.label}</dt>
+                <dd className={`break-words text-[13px] ${it.strong ? "font-semibold text-slate-900" : "text-slate-800"} ${it.mono ? "font-mono text-[12.5px]" : ""}`}>{it.value || "–"}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      )}
     </>
   );
+  const nextActionRow = nextActionBar(null);
 
   /* ---------------- Claim 360 summary (first screen) ---------------- */
   if (!workView) {
@@ -1770,9 +1823,26 @@ function ClaimPage() {
         {/* ---------------- Claim header strip ----------------
             Claim & insured | Policy | Cover | Vehicle | Loss & intimation | stage-status + actions */}
         <Card>
-          <div className="flex flex-wrap items-start gap-x-0 gap-y-3 px-4 py-3 xl:flex-nowrap">
-            <div className="min-w-[210px] flex-none pr-5">
-              <p className="text-[17px] font-bold leading-6 tracking-wide text-[#0B1F3A] tabular-nums">{c.claimNo}</p>
+          <div className={`grid grid-cols-1 items-start gap-y-3 px-4 py-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(260px,1.3fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_auto_auto]`}>
+            <div className="min-w-0 pr-4">
+              <p className="flex flex-wrap items-center gap-2">
+                <span className="whitespace-nowrap text-[16px] font-bold leading-6 tracking-wide text-[#0B1F3A] tabular-nums">{c.claimNo}</span>
+            <span
+              className={`whitespace-nowrap rounded-md px-2 text-[11.5px] font-semibold leading-[22px] ${
+                st.closed ? "bg-slate-200 text-slate-800" : st.hold ? "bg-amber-100 text-amber-900" : c.status === "Returned" ? "bg-rose-50 text-rose-800 ring-1 ring-inset ring-rose-200" : "bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200"
+              }`}
+              title={c.status === "Returned" ? `Returned by ${c.statusBy}: ${c.statusNote}` : undefined}
+            >
+              {CLOSED_CHIP[st.state] || c.stage}
+              {!st.closed && ` – ${st.hold ? "On hold" : c.status || "In progress"}`}
+            </span>
+                {c.flags.map((f) => (
+                  <span key={f} className={`whitespace-nowrap rounded px-1.5 text-[11.5px] font-semibold leading-[20px] ${f === "Fraud flag" ? "bg-red-600 text-white" : "bg-slate-100 text-slate-700"}`}>
+                    {f}
+                  </span>
+                ))}
+                {c.loss.catEvent && <span className="rounded bg-sky-50 px-1.5 text-[11.5px] font-semibold leading-[20px] text-sky-800">CAT event</span>}
+              </p>
               <p className="mt-0.5 flex flex-wrap items-center gap-2">
                 <span className="text-[14px] font-semibold text-slate-900">{c.insured}</span>
                 <span className="rounded-md border border-teal-600/40 bg-teal-50 px-1.5 text-[11.5px] font-semibold leading-5 text-teal-800">{c.lossType}</span>
@@ -1780,33 +1850,22 @@ function ClaimPage() {
               <p className="mt-0.5 text-[12px] text-slate-600">
                 <span className="font-mono font-semibold text-slate-800">{c.regNo}</span> · {c.vehicle.makeModel}
               </p>
-              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-slate-600">
-                <span>{c.ageDays} days old</span>
-                <span aria-hidden="true">•</span>
-                <span className="rounded bg-sky-50 px-1.5 font-semibold leading-[18px] text-sky-800" title="Intimation channel">{c.loss.intimationChannel}</span>
-                {c.flags.map((f) => (
-                  <span key={f} className={`rounded px-1.5 font-semibold leading-[18px] ${f === "Fraud flag" ? "bg-red-600 text-white" : "bg-slate-100 text-slate-700"}`}>
-                    {f}
-                  </span>
-                ))}
-                {c.loss.catEvent && <span className="rounded bg-sky-50 px-1.5 font-semibold leading-[18px] text-sky-800">CAT event</span>}
-              </p>
             </div>
             <HeadCol label="Policy number">
-              <p className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[12.5px] font-semibold text-slate-900">{c.policy.policyNo}</span>
+              <p className="truncate font-mono text-[12.5px] font-semibold text-slate-900" title={c.policy.policyNo}>{c.policy.policyNo}</p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-slate-600">
                 <span className={`rounded px-1.5 text-[11px] font-bold uppercase leading-[18px] ${c.policy.status === "In force" ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200"}`}>
                   {c.policy.status}
                 </span>
+                Private Car Package · Comp.
               </p>
-              <p className="text-[12px] text-slate-600">Private Car Package · Comprehensive</p>
             </HeadCol>
             <HeadCol label="Cover">
               <p className="font-semibold text-slate-900">
                 IDV {inr(c.policy.idv)} <span className="font-normal text-slate-400">•</span> Ded {inr(c.policy.compulsoryDeductible + (c.policy.voluntaryDeductible || 0))}
               </p>
               <p className="text-[12px] text-slate-600" title={c.policy.addOns?.length ? `Add-ons: ${c.policy.addOns.join(", ")}` : "No add-ons"}>
-                {c.policy.addOns?.length ? `${c.policy.addOns[0]}${c.policy.addOns.length > 1 ? ` +${c.policy.addOns.length - 1} add-ons` : ""}` : "No add-ons"} · till {dt(c.policy.periodTo)}
+                {c.policy.addOns?.length ? `${c.policy.addOns[0]}${c.policy.addOns.length > 1 ? ` +${c.policy.addOns.length - 1} add-ons` : ""}` : "No add-ons"} · <span className="whitespace-nowrap">till {dt(c.policy.periodTo)}</span>
               </p>
             </HeadCol>
             <HeadCol label="Loss / intimation" className="flex-none">
@@ -1814,26 +1873,24 @@ function ClaimPage() {
                 <span className="text-slate-500">DOL</span>
                 <span className="font-semibold tabular-nums text-slate-900">{dt(c.lossDate)}</span>
                 <span className="text-slate-500">DOI</span>
-                <span className="font-semibold tabular-nums text-slate-900">{dt(c.regDate)}</span>
+                <span className="font-semibold tabular-nums text-slate-900">
+                  {dt(c.regDate)} <span className="font-normal text-slate-500">· {c.loss.intimationChannel}</span>
+                </span>
               </p>
             </HeadCol>
             <HeadCol label="Reserve" className="flex-none">
               <p className="font-semibold tabular-nums text-slate-900">{inr(c.reserve)}</p>
               <p className="whitespace-nowrap text-[12px] text-slate-600">Pending with {c.pendingWith}</p>
+              <p className="whitespace-nowrap text-[12px] text-slate-600">{c.ageDays} days old</p>
             </HeadCol>
             {/* right: where the claim stands + what the handler can do */}
-            <div className="ml-auto flex flex-none flex-col items-end gap-2 pl-5">
-              <span
-                className={`rounded-md px-2.5 py-1 text-[12px] font-semibold leading-4 ${
-                  st.closed ? "bg-slate-200 text-slate-800" : st.hold ? "bg-amber-100 text-amber-900" : c.status === "Returned" ? "bg-rose-50 text-rose-800 ring-1 ring-inset ring-rose-200" : "bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200"
-                }`}
-                title={c.status === "Returned" ? `Returned by ${c.statusBy}: ${c.statusNote}` : undefined}
-              >
-                {CLOSED_CHIP[st.state] || c.stage}
-                {!st.closed && ` – ${st.hold ? "On hold" : c.status || "In progress"}`}
-              </span>
-              <div className="flex flex-wrap items-center justify-end gap-1.5">
-              {editMode && (
+          </div>
+
+          {/* Status after a claim action (hold, withdrawn, closed, waiting for approval, NBNR resolved) */}
+          <ClaimStatusBanner rec={surveyed && statusNow?.state === "NBNR_CONVERTED" ? null : statusNow} />
+
+          {nextActionBar(
+            editMode ? (
                 <>
                 {active && c.stage === "Registered" && needsIps(c) && (
                   <ActionButton icon={UserCheck} onClick={() => setSurveyDialog(true)} primary>
@@ -1901,15 +1958,8 @@ function ClaimPage() {
                   }
                 />
                 </>
-              )}
-              </div>
-            </div>
-          </div>
-
-          {/* Status after a claim action (hold, withdrawn, closed, waiting for approval, NBNR resolved) */}
-          <ClaimStatusBanner rec={surveyed && statusNow?.state === "NBNR_CONVERTED" ? null : statusNow} />
-
-          {nextActionRow}
+            ) : null
+          )}
         </Card>
 
         {/* ---------------- Completed stage (read only) – or the normal tabs ---------------- */}
