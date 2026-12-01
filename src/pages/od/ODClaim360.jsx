@@ -1658,7 +1658,7 @@ function ClaimPage() {
     </>
   );
   // Claim information – a short summary of the claim, opened from the bar under the header.
-  // 18 rows → 9 + 9 in two columns (6 + 6 + 6 in three), so the columns end level
+  // 18 rows → 6 + 6 + 6 in three columns (9 + 9 in two), so the columns end level; long values truncate (full text on hover)
   const INFO = [
     { icon: CircleDot, tone: "amber", label: "Next action", value: st.hold ? `Review on ${dt(statusRec.reviewDate)} – then release the hold` : c.nextAction, strong: true },
     { icon: Hash, tone: "sky", label: "Claim number", value: c.claimNo, mono: true },
@@ -1672,7 +1672,7 @@ function ClaimPage() {
     { icon: CalendarClock, tone: "amber", label: "Date of loss", value: `${dt(c.lossDate)}${c.loss.time ? `, ${c.loss.time}` : ""}` },
     { icon: CalendarClock, tone: "amber", label: "Intimated on", value: `${dt(c.regDate)}${c.loss.intimationTime ? `, ${c.loss.intimationTime}` : ""} · ${c.loss.intimationChannel}` },
     { icon: Wallet, tone: "sky", label: "Garage estimate", value: c.survey.estimate ? inr(c.survey.estimate) : "Not received yet" },
-    { icon: Wallet, tone: "sky", label: "Reserve (net liability)", value: inr(c.reserve) },
+    { icon: Wallet, tone: "sky", label: "Reserve", value: inr(c.reserve) },
     { icon: ShieldCheck, tone: "amber", label: "IDV", value: inr(c.policy.idv) },
     { icon: Wrench, tone: "teal", label: "Garage", value: c.garage ? `${c.garage.name} · ${c.garage.type}` : "Not chosen yet" },
     { icon: ShieldCheck, tone: "amber", label: "Policy type", value: "Private Car Package – Comprehensive" },
@@ -1705,16 +1705,18 @@ function ClaimPage() {
         {actions && <div className="ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
       </div>
       {infoOpen && (
-        <dl id="claim-info" className="grid grid-cols-1 gap-x-8 gap-y-1 border-t border-slate-100 px-4 py-3 md:grid-cols-2 2xl:grid-cols-3">
+        <dl id="claim-info" className="grid grid-cols-1 gap-x-6 border-t border-slate-100 px-4 py-2 md:grid-cols-2 xl:grid-cols-3">
           {INFO.map((it) => {
             const I = it.icon;
             return (
-              <div key={it.label} className="grid grid-cols-[32px_150px_minmax(0,1fr)] items-center gap-x-2 py-1">
-                <span className={`grid h-8 w-8 place-items-center rounded-full ${INFO_TONE[it.tone]}`} aria-hidden="true">
-                  <I className="h-4 w-4" />
+              <div key={it.label} className="grid grid-cols-[22px_118px_minmax(0,1fr)] items-center gap-x-2 py-[3px]">
+                <span className={`grid h-[22px] w-[22px] place-items-center rounded-full ${INFO_TONE[it.tone]}`} aria-hidden="true">
+                  <I className="h-3 w-3" />
                 </span>
-                <dt className="text-[12.5px] font-medium text-slate-500">{it.label}</dt>
-                <dd className={`break-words text-[13px] ${it.strong ? "font-semibold text-slate-900" : "text-slate-800"} ${it.mono ? "font-mono text-[12.5px]" : ""}`}>{it.value || "–"}</dd>
+                <dt className="text-[12px] text-slate-500">{it.label}</dt>
+                <dd className={`truncate text-[12.5px] ${it.strong ? "font-semibold text-slate-900" : "text-slate-800"} ${it.mono ? "font-mono text-[12px]" : ""}`} title={it.value || undefined}>
+                  {it.value || "–"}
+                </dd>
               </div>
             );
           })}
@@ -1823,48 +1825,33 @@ function ClaimPage() {
         {/* ---------------- Claim header strip ----------------
             Claim & insured | Policy | Cover | Vehicle | Loss & intimation | stage-status + actions */}
         <Card>
-          <div className={`grid grid-cols-1 items-start gap-y-3 px-4 py-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(260px,1.3fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_auto_auto]`}>
+          <div className="grid grid-cols-1 items-start gap-y-3 px-4 py-2.5 sm:grid-cols-2 lg:grid-cols-[minmax(200px,0.9fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto_auto]">
             <div className="min-w-0 pr-4">
               <p className="flex flex-wrap items-center gap-2">
                 <span className="whitespace-nowrap text-[16px] font-bold leading-6 tracking-wide text-[#0B1F3A] tabular-nums">{c.claimNo}</span>
-            <span
-              className={`whitespace-nowrap rounded-md px-2 text-[11.5px] font-semibold leading-[22px] ${
-                st.closed ? "bg-slate-200 text-slate-800" : st.hold ? "bg-amber-100 text-amber-900" : c.status === "Returned" ? "bg-rose-50 text-rose-800 ring-1 ring-inset ring-rose-200" : "bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200"
-              }`}
-              title={c.status === "Returned" ? `Returned by ${c.statusBy}: ${c.statusNote}` : undefined}
-            >
-              {CLOSED_CHIP[st.state] || c.stage}
-              {!st.closed && ` – ${st.hold ? "On hold" : c.status || "In progress"}`}
-            </span>
-                {c.flags.map((f) => (
-                  <span key={f} className={`whitespace-nowrap rounded px-1.5 text-[11.5px] font-semibold leading-[20px] ${f === "Fraud flag" ? "bg-red-600 text-white" : "bg-slate-100 text-slate-700"}`}>
-                    {f}
-                  </span>
-                ))}
-                {c.loss.catEvent && <span className="rounded bg-sky-50 px-1.5 text-[11.5px] font-semibold leading-[20px] text-sky-800">CAT event</span>}
               </p>
               <p className="mt-0.5 flex flex-wrap items-center gap-2">
                 <span className="text-[14px] font-semibold text-slate-900">{c.insured}</span>
                 <span className="rounded-md border border-teal-600/40 bg-teal-50 px-1.5 text-[11.5px] font-semibold leading-5 text-teal-800">{c.lossType}</span>
               </p>
-              <p className="mt-0.5 text-[12px] text-slate-600">
+              <p className="mt-0.5 truncate text-[12px] text-slate-600" title={`${c.regNo} · ${c.vehicle.makeModel}`}>
                 <span className="font-mono font-semibold text-slate-800">{c.regNo}</span> · {c.vehicle.makeModel}
               </p>
             </div>
             <HeadCol label="Policy number">
               <p className="truncate font-mono text-[12.5px] font-semibold text-slate-900" title={c.policy.policyNo}>{c.policy.policyNo}</p>
-              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-slate-600">
-                <span className={`rounded px-1.5 text-[11px] font-bold uppercase leading-[18px] ${c.policy.status === "In force" ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200"}`}>
+              <p className="mt-0.5 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-[12px] text-slate-600">
+                <span className={`flex-none rounded px-1.5 text-[11px] font-bold uppercase leading-[18px] ${c.policy.status === "In force" ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200"}`}>
                   {c.policy.status}
                 </span>
-                Private Car Package · Comp.
+                <span className="truncate">Private Car Package · Comp.</span>
               </p>
             </HeadCol>
             <HeadCol label="Cover">
-              <p className="font-semibold text-slate-900">
+              <p className="truncate font-semibold text-slate-900">
                 IDV {inr(c.policy.idv)} <span className="font-normal text-slate-400">•</span> Ded {inr(c.policy.compulsoryDeductible + (c.policy.voluntaryDeductible || 0))}
               </p>
-              <p className="text-[12px] text-slate-600" title={c.policy.addOns?.length ? `Add-ons: ${c.policy.addOns.join(", ")}` : "No add-ons"}>
+              <p className="truncate text-[12px] text-slate-600" title={c.policy.addOns?.length ? `Add-ons: ${c.policy.addOns.join(", ")}` : "No add-ons"}>
                 {c.policy.addOns?.length ? `${c.policy.addOns[0]}${c.policy.addOns.length > 1 ? ` +${c.policy.addOns.length - 1} add-ons` : ""}` : "No add-ons"} · <span className="whitespace-nowrap">till {dt(c.policy.periodTo)}</span>
               </p>
             </HeadCol>
@@ -1874,7 +1861,7 @@ function ClaimPage() {
                 <span className="font-semibold tabular-nums text-slate-900">{dt(c.lossDate)}</span>
                 <span className="text-slate-500">DOI</span>
                 <span className="font-semibold tabular-nums text-slate-900">
-                  {dt(c.regDate)} <span className="font-normal text-slate-500">· {c.loss.intimationChannel}</span>
+                  {dt(c.regDate)}
                 </span>
               </p>
             </HeadCol>
@@ -1883,6 +1870,33 @@ function ClaimPage() {
               <p className="whitespace-nowrap text-[12px] text-slate-600">Pending with {c.pendingWith}</p>
               <p className="whitespace-nowrap text-[12px] text-slate-600">{c.ageDays} days old</p>
             </HeadCol>
+            {/* Status card – stage and work status of the claim, on its own beside the reserve */}
+            <div className="flex-none self-stretch sm:pl-4">
+              <div
+                className={`flex h-full min-w-[140px] flex-col justify-center gap-0.5 rounded-lg border px-3 py-2 ${
+                  st.closed ? "border-slate-200 bg-slate-50" : st.hold ? "border-amber-300 bg-amber-50" : c.status === "Returned" ? "border-rose-200 bg-rose-50" : "border-amber-200 bg-amber-50/70"
+                }`}
+                title={c.status === "Returned" ? `Returned by ${c.statusBy}: ${c.statusNote}` : undefined}
+              >
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">Status</p>
+                <p className="whitespace-nowrap text-[13.5px] font-bold leading-5 text-slate-900">{CLOSED_CHIP[st.state] || c.stage}</p>
+                {!st.closed && (
+                  <p className={`whitespace-nowrap text-[12px] font-semibold ${st.hold ? "text-amber-800" : c.status === "Returned" ? "text-rose-700" : c.status === "Resubmitted" ? "text-violet-700" : c.status === "Not started" ? "text-slate-600" : "text-sky-700"}`}>
+                    {st.hold ? "On hold" : c.status || "In progress"}
+                  </p>
+                )}
+                {(c.flags.length > 0 || c.loss.catEvent) && (
+                  <span className="mt-0.5 flex flex-wrap gap-1">
+                    {c.flags.map((f) => (
+                      <span key={f} className={`whitespace-nowrap rounded px-1.5 text-[11px] font-semibold leading-[18px] ${f === "Fraud flag" ? "bg-red-600 text-white" : "bg-white text-slate-700"}`}>
+                        {f}
+                      </span>
+                    ))}
+                    {c.loss.catEvent && <span className="rounded bg-sky-50 px-1.5 text-[11px] font-semibold leading-[18px] text-sky-800">CAT event</span>}
+                  </span>
+                )}
+              </div>
+            </div>
             {/* right: where the claim stands + what the handler can do */}
           </div>
 
