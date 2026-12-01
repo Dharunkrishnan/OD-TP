@@ -9,7 +9,7 @@
 // Settlement panel (src/data/claimSettlement.js): DO + working sheet 91 · final invoice 79–83 · payee & bank 120, 122 ·
 // consent 121 · delivery & satisfaction before payment 77 · payment 125–126 · auto-close after payment 130.
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -31,7 +31,6 @@ import {
   Car,
   X,
   CircleDot,
-  History,
   Milestone,
   Pencil,
   ClipboardCheck,
@@ -289,29 +288,16 @@ function Modal({ title, onClose, children }) {
 /* Completed stage view (click a done step in the lifecycle sidebar)   */
 /* Read only: what happened in that stage, who did it and when.        */
 /* ------------------------------------------------------------------ */
-const STAGE_EVENTS = [
-  ["Claim intimated", "Parked as NBNR", "Policy & coverage validated", "Claim registered", "Assigned to handler"],
-  ["Surveyor appointed", "Inspection scheduled", "Survey completed", "Flag raised"],
-  ["Reserve revised", "Assessment saved", "Document requested", "Document received"],
-  ["Sent for approval", "Repair authorised", "Approved", "Repudiated", "Referred to SIU"],
-  ["Repair authorised", "Final invoice received", "Surveyor confirmed final bill", "Re-inspection done", "Salvage collected", "Delivery order issued", "Payee set", "Settlement consent received", "Vehicle delivered", "Payment requested", "Payment made", "Claim closed"],
-];
-// work that belongs to whatever stage the claim is in when it is done (documents, queries, notes)
-const ANY_STAGE_EVENTS = ["Document", "Query", "Note added", "Reserve increase sent for approval", "Referred to SIU"];
-const eventsOfStage = (timeline, index, current) =>
-  timeline.filter((e) => STAGE_EVENTS[index].some((k) => e.event.startsWith(k)) || (current && ANY_STAGE_EVENTS.some((k) => e.event.startsWith(k))));
 const inrAmt = (n) => (n == null ? "–" : "₹" + Number(n).toLocaleString("en-IN"));
 
-// Stage bar – the same on every stage: "Stage n · name · status" with Timeline, Activity (this stage) and
-// Upload; a completed stage also has "Back to current stage". Timeline / Activity open as floating cards.
-function StageBarHeader({ index, label, status, done, panel, toggle, count, onUpload, onBack }) {
-  const btn = (on) =>
-    `flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-semibold ${on ? "border-[#0B1F3A] bg-[#0B1F3A] text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`;
+// Stage bar for a completed stage: "Stage n · name · Completed on …" with Activity (the same right-hand
+// drawer as the current stage – Notes · Timeline · Checks), Upload and "Back to current stage".
+function StageBarHeader({ index, label, status, activityOpen, onActivity, count, onUpload, onBack }) {
   return (
-    <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 ${done ? "bg-teal-50/60" : "bg-sky-50/60"}`}>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-teal-50/60 px-3 py-2">
       <p className="flex items-center gap-2 text-[13px] text-slate-700">
-        <span className={`grid h-6 w-6 place-items-center rounded-full text-white ${done ? "bg-teal-600" : "bg-[#0B1F3A]"}`}>
-          {done ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> : <span className="text-[11px] font-bold">{index + 1}</span>}
+        <span className="grid h-6 w-6 place-items-center rounded-full bg-teal-600 text-white">
+          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
         </span>
         <span>
           <span className="font-semibold text-[#0B1F3A]">
@@ -320,26 +306,27 @@ function StageBarHeader({ index, label, status, done, panel, toggle, count, onUp
           · {status}
         </span>
       </p>
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={() => toggle("timeline")} aria-expanded={panel === "timeline"} aria-controls={panel === "timeline" ? "stage-timeline" : undefined} className={btn(panel === "timeline")}>
-          <Milestone className="h-3.5 w-3.5" aria-hidden="true" />
-          Timeline
-        </button>
-        <button type="button" onClick={() => toggle("activity")} aria-expanded={panel === "activity"} aria-controls={panel === "activity" ? "stage-activity" : undefined} className={btn(panel === "activity")}>
-          <History className="h-3.5 w-3.5" aria-hidden="true" />
-          Activity
-          <span className={`rounded px-1 text-[11px] font-bold leading-4 ${panel === "activity" ? "bg-white/20" : "bg-slate-100"}`}>{count}</span>
-        </button>
-        {/* Upload a document for this claim (edit mode, open claim) – same dialog as the header Upload */}
+      <div className="flex items-center gap-1.5">
         {onUpload && (
-          <button type="button" onClick={onUpload} title={`Upload a document – ${label} stage`} className={btn(false)}>
-            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+          <button type="button" onClick={onUpload} title={`Upload a document – ${label} stage`} className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-semibold text-slate-700 hover:bg-white">
+            <Upload className="h-4 w-4" aria-hidden="true" />
             Upload
           </button>
         )}
+        <button
+          type="button"
+          onClick={onActivity}
+          aria-expanded={activityOpen}
+          aria-controls="claim-activity"
+          className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-semibold ${activityOpen ? "bg-white text-teal-800 ring-1 ring-teal-200" : "text-slate-700 hover:bg-white"}`}
+        >
+          Activity
+          <span className="rounded bg-white px-1.5 text-[11px] font-bold leading-[18px] text-slate-700 ring-1 ring-slate-200">{count}</span>
+          {activityOpen ? <PanelRightClose className="h-4 w-4" aria-hidden="true" /> : <PanelRightOpen className="h-4 w-4" aria-hidden="true" />}
+        </button>
         {onBack && (
-          <button type="button" onClick={onBack} className="flex h-7 items-center gap-1.5 rounded-md bg-teal-700 px-2.5 text-[12px] font-semibold text-white hover:bg-teal-800">
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <button type="button" onClick={onBack} className="ml-1 flex h-8 items-center gap-1.5 rounded-md bg-teal-700 px-2.5 text-[12.5px] font-semibold text-white hover:bg-teal-800">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to current stage
           </button>
         )}
@@ -348,54 +335,6 @@ function StageBarHeader({ index, label, status, done, panel, toggle, count, onUp
   );
 }
 
-function StagePanels({ panel, setPanel, events, journey, index, className = "lg:right-3 lg:top-2" }) {
-  const floating = `z-30 mt-2 flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-[0_12px_32px_-8px_rgba(15,23,42,0.28),0_2px_6px_rgba(15,23,42,0.08)] lg:absolute lg:mt-0 lg:max-h-[calc(100vh-14rem)] ${className}`;
-  const head = (title, close) => (
-    <div className="flex min-h-9 flex-none items-center justify-between gap-2 border-b border-slate-100 px-3 py-1">
-      <h3 className="text-[12.5px] font-semibold text-[#0B1F3A]">{title}</h3>
-      <button type="button" onClick={() => setPanel(null)} aria-label={close} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800">
-        <X className="h-4 w-4" aria-hidden="true" />
-      </button>
-    </div>
-  );
-  const scroll = "min-h-0 flex-1 overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-700/40";
-  if (panel === "activity")
-    return (
-      <section id="stage-activity" aria-label="Activity in this stage" className={`${floating} lg:w-[340px]`}>
-        {head("Activity in this stage", "Close activity")}
-        <div tabIndex={0} className={scroll}>
-          {events.length === 0 ? (
-            <p className="px-3 py-4 text-[12px] text-slate-500">No recorded activity yet.</p>
-          ) : (
-            <ol className="divide-y divide-slate-100">
-              {events.map((e, k) => (
-                <li key={k} className="px-3 py-2">
-                  <p className="flex items-baseline justify-between gap-2 text-[12.5px] font-semibold text-slate-800">
-                    {e.event}
-                    <span className="flex-none text-[12px] font-normal text-slate-500">
-                      {dt(e.date)} {e.time}
-                    </span>
-                  </p>
-                  <p className="text-[12px] text-slate-600">{e.detail}</p>
-                  <p className="text-[12px] text-slate-500">by {e.by}</p>
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-      </section>
-    );
-  if (panel === "timeline")
-    return (
-      <section id="stage-timeline" aria-label="Claim timeline" className={`${floating} lg:w-[520px]`}>
-        {head("Claim timeline", "Close timeline")}
-        <div tabIndex={0} className={scroll}>
-          <ClaimTimeline steps={journey} highlight={index} compact />
-        </div>
-      </section>
-    );
-  return null;
-}
 
 
 // Line-item table inside a stage card (Assessment: part-wise assessment)
@@ -440,18 +379,7 @@ function StageTable({ t }) {
   );
 }
 
-function StageView({ c, index, label, documents, timeline, journey, onBack, onUpload }) {
-  const events = eventsOfStage(timeline, index, false);
-  // "Activity in this stage" stays hidden until asked for – opens as a floating card over the right side
-  // panel open over the right side: "activity" (this stage) or "timeline" (whole claim journey), one at a time
-  const [panel, setPanel] = useState(null);
-  const toggle = (k) => setPanel((p) => (p === k ? null : k));
-  useEffect(() => {
-    if (!panel) return undefined;
-    const onKey = (e) => e.key === "Escape" && setPanel(null);
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [panel]);
+function StageView({ c, index, label, documents, timeline, onBack, onUpload, activityOpen, onActivity }) {
   const ev = (name) => timeline.find((e) => e.event.startsWith(name));
   const registered = ev("Claim registered");
   const approvalSent = ev("Sent for approval");
@@ -1062,8 +990,8 @@ function StageView({ c, index, label, documents, timeline, journey, onBack, onUp
   }
 
   return (
-    <Card>
-      <StageBarHeader index={index} label={label} status={<>Completed{completedOn ? ` on ${dt(completedOn.date)}` : ""} · <span className="text-slate-500">read only</span></>} done panel={panel} toggle={toggle} count={events.length} onUpload={onUpload} onBack={onBack} />
+    <Card className="self-stretch">
+      <StageBarHeader index={index} label={label} status={<>Completed{completedOn ? ` on ${dt(completedOn.date)}` : ""} · <span className="text-slate-500">read only</span></>} activityOpen={activityOpen} onActivity={onActivity} count={timeline.length} onUpload={onUpload} onBack={onBack} />
 
       {/* sections use the full width (two side by side on wide screens); activity floats over the right when opened */}
       <div className="relative p-2">
@@ -1077,7 +1005,6 @@ function StageView({ c, index, label, documents, timeline, journey, onBack, onUp
             </section>
           ))}
         </div>
-        <StagePanels panel={panel} setPanel={setPanel} events={events} journey={journey} index={index} />
       </div>
     </Card>
   );
@@ -1977,6 +1904,9 @@ function ClaimPage() {
         </Card>
 
         {/* ---------------- Completed stage (read only) – or the normal tabs ---------------- */}
+        {/* Work area (current stage tabs, or a completed stage read-only) + the Activity drawer on the right –
+            the drawer is the same on every stage */}
+        <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-2 ${drawer ? "lg:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
         {viewStage !== null ? (
           <StageView
             c={c}
@@ -1984,14 +1914,12 @@ function ClaimPage() {
             label={LIFECYCLE[viewStage].label}
             documents={documents}
             timeline={timeline}
-            journey={journey}
             onBack={() => setViewStage(null)}
             onUpload={editMode && active ? () => setWorkDialog("upload") : undefined}
+            activityOpen={!!drawer}
+            onActivity={() => setDrawer(drawer ? "" : "notes")}
           />
         ) : (
-        <>
-        {/* Work area: tabs + stage TAT + Activity drawer toggle; drawer opens on the right */}
-        <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-2 ${drawer ? "lg:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
           <Card className="self-stretch">
             <div className="flex flex-wrap items-center justify-between gap-y-1 border-b border-slate-200 pl-2">
             <div role="tablist" aria-label="Claim sections" className="flex flex-wrap">
@@ -2250,6 +2178,7 @@ function ClaimPage() {
             )}
 
           </Card>
+        )}
 
           {/* ---------------- Activity drawer: Notes · Timeline · Checks ---------------- */}
           {drawer && (
@@ -2456,8 +2385,6 @@ function ClaimPage() {
             </aside>
           )}
         </div>
-        </>
-        )}
       </div>
 
       {/* ---------------- Modals ---------------- */}

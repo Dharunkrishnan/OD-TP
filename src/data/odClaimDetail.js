@@ -187,7 +187,7 @@ function withKnownDetails(claimNo, d) {
     driver,
     // checks that quote overridden values
     checks: d.checks.map((c) =>
-      c.label === "Driving licence valid" && driver ? { ...c, ok: driver.dlValidTill >= d.loss.date, note: `Valid till ${driver.dlValidTill}` } : c
+      c.label === "Driving licence valid" && driver ? { ...c, ok: driver.dlValidTill >= d.loss.date, note: `Valid till ${new Date(driver.dlValidTill + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}` } : c
     ),
     loss: { ...d.loss, ...k.loss, vehicleLocation },
     garage: k.garage ? { ...d.garage, ...k.garage } : d.garage,
@@ -492,7 +492,7 @@ export function getClaimDetail(claimNo) {
       ok: loss.intimationDelayDays <= 7,
       note: `${loss.intimationDelayDays} day(s) after loss`,
     },
-    { label: "Driving licence valid", ok: driver ? true : null, note: driver ? `Valid till ${driver.dlValidTill}` : "Not applicable" },
+    { label: "Driving licence valid", ok: driver ? true : null, note: driver ? `Valid till ${new Date(driver.dlValidTill + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}` : "Not applicable" },
     // ok: true = passed · false = failed · "pending" = waiting for confirmation · null = not applicable
     { label: "Fraud rules", ok: !row.flags.includes("Fraud flag"), note: row.flags.includes("Fraud flag") ? "Red flag – referred to SIU" : "No red flags" },
   ];
