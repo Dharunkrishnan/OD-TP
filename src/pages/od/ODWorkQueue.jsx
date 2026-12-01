@@ -267,7 +267,7 @@ const STICK_L = "after:pointer-events-none after:absolute after:inset-y-0 after:
 const STICK_R = "before:pointer-events-none before:absolute before:inset-y-0 before:-left-2 before:w-2 before:bg-gradient-to-l before:from-slate-900/[0.06] before:to-transparent";
 const DIARY_KEY = "smartclaims-diary"; // view · edit · quick actions
 
-function FilterPill({ label, icon: Icon, value, onChange, options, allLabel, showClear = true, counts, align = "left" }) {
+function FilterPill({ label, icon: Icon, value, onChange, options, allLabel, showClear = true, counts, align = "left", shape = "pill" }) {
   const opts = [
     ...(allLabel ? [{ key: "", label: allLabel }] : []),
     ...options.map((o) => ({ key: o.key ?? o, label: o.label ?? o })),
@@ -315,7 +315,7 @@ function FilterPill({ label, icon: Icon, value, onChange, options, allLabel, sho
   return (
     <div ref={wrap} className="relative flex-none">
       <div
-        className={`flex h-8 items-center rounded-full border text-[12px] transition ${
+        className={`flex h-8 items-center ${shape === "box" ? "rounded-lg text-[12.5px]" : "rounded-full text-[12px]"} border transition ${
           on ? "border-teal-600 bg-teal-50 text-teal-900" : open ? "border-slate-400 bg-white text-slate-800" : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
         }`}
       >
@@ -327,10 +327,10 @@ function FilterPill({ label, icon: Icon, value, onChange, options, allLabel, sho
           aria-expanded={open}
           aria-controls={listId}
           aria-label={`${label}: ${current ? current.label : allLabel}`}
-          className="flex h-full items-center gap-1.5 rounded-full pl-3 pr-2.5 focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-700/15"
+          className={`flex h-full items-center gap-1.5 ${shape === "box" ? "rounded-lg" : "rounded-full"} pl-3 pr-2.5 focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-700/15`}
         >
           {Icon && <Icon className={`h-3.5 w-3.5 flex-none ${on ? "text-teal-700" : "text-slate-500"}`} aria-hidden="true" />}
-          <span className={on ? "text-teal-700" : "text-slate-500"}>{label}:</span>
+          <span className={`${on ? "text-teal-700" : "text-slate-500"} ${shape === "box" ? "hidden min-[1500px]:inline" : ""}`}>{label}:</span>
           <span className="max-w-[150px] truncate font-semibold">{current ? current.label : allLabel}</span>
           <ChevronDown className={`h-3.5 w-3.5 flex-none transition ${open ? "rotate-180" : ""} ${on ? "text-teal-700" : "text-slate-500"}`} aria-hidden="true" />
         </button>
@@ -437,6 +437,7 @@ export default function ODWorkQueue() {
   const [stage, setStage] = useState("");
   const [pending, setPending] = useState("");
   const [loss, setLoss] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false); // filter pills stay hidden until the Filters button is pressed
   const [sort, setSort] = useState("priority");
   const [colSort, setColSort] = useState({ key: "", dir: "" }); // header sort; overrides the Sort menu while set
   const [page, setPage] = useState(1);
@@ -862,7 +863,9 @@ export default function ODWorkQueue() {
           ) : (
           <>
           {/* Main buckets – claim lifecycle */}
-          <div role="tablist" aria-label="Claim lifecycle" className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-slate-50/70 px-2.5 py-2.5 [scrollbar-width:none] lg:grid lg:grid-cols-6">
+          {/* One row: compact lifecycle stepper on the left, SLA notices + Filters / Sort / Columns on the right */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-slate-200 bg-slate-50/70 px-2.5 py-2">
+          <div role="tablist" aria-label="Claim lifecycle" className="flex flex-wrap items-center gap-1.5">
             {BUCKETS.map((b, i) => {
               const on = bucket === b.key;
               const st = bucketStats[b.key];
@@ -873,22 +876,20 @@ export default function ODWorkQueue() {
                   type="button"
                   aria-selected={on}
                   onClick={() => setBucket(b.key)}
-                  className={`relative flex min-w-[150px] flex-none items-center gap-2.5 rounded-xl border bg-white px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition lg:min-w-0 ${
+                  className={`relative flex h-8 flex-none items-center gap-1.5 rounded-lg border bg-white pl-1.5 pr-1.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition ${
                     on ? "border-teal-600 ring-2 ring-teal-600/15" : "border-slate-200 hover:border-slate-300 hover:shadow-[0_2px_6px_rgba(15,23,42,0.08)]"
                   }`}
                 >
                   <span
-                    className={`grid h-6 w-6 flex-none place-items-center rounded-full text-[12px] font-bold ${
+                    className={`grid h-5 w-5 flex-none place-items-center rounded-full text-[11px] font-bold ${
                       on ? "bg-teal-700 text-white" : "bg-slate-200 text-slate-600"
                     }`}
                   >
-                    {b.key === "all" ? <Layers className="h-3.5 w-3.5" aria-hidden="true" /> : i}
+                    {b.key === "all" ? <Layers className="h-3 w-3" aria-hidden="true" /> : i}
                   </span>
-                  <span className="min-w-0 flex-1 leading-tight">
-                    <span className={`block truncate text-[13px] font-semibold ${on ? "text-teal-900" : "text-slate-700"}`}>{b.label}</span>
-                  </span>
+                  <span className={`whitespace-nowrap text-[12.5px] font-semibold ${on ? "text-teal-900" : "text-slate-700"}`}>{b.label}</span>
                   <span
-                    className={`flex-none rounded-full px-2 text-[12px] font-bold leading-5 ${on ? "bg-teal-700 text-white" : "bg-white text-slate-700 ring-1 ring-inset ring-slate-200"}`}
+                    className={`flex-none rounded-full px-1.5 text-[11.5px] font-bold leading-[18px] ${on ? "bg-teal-700 text-white" : "bg-white text-slate-700 ring-1 ring-inset ring-slate-200"}`}
                   >
                     {st.n}
                   </span>
@@ -897,8 +898,7 @@ export default function ODWorkQueue() {
             })}
           </div>
 
-          {/* Filters – pill style */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/60 px-2.5 py-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             {/* Text filter chip – set when an alert is clicked (search itself is in the header) */}
             {q && (
               <span className="flex h-8 min-w-0 items-center gap-1 rounded-full border border-teal-600 bg-teal-50 pl-3 pr-1 text-[12px] font-semibold text-teal-900">
@@ -908,19 +908,6 @@ export default function ODWorkQueue() {
                 </button>
               </span>
             )}
-            {/* Show – was the All open / Due today / SLA breached / At risk / Docs pending / NBNR tabs */}
-            <FilterPill
-              label="Show"
-              icon={ListFilter}
-              value={tab === "all" ? "" : tab}
-              onChange={(v) => setTab(v || "all")}
-              options={tabsHere.filter((t) => t.key !== "all").map((t) => ({ key: t.key, label: t.label }))}
-              allLabel="All open"
-              counts={{ __all: counts.all, ...counts }}
-            />
-            <FilterPill label="Stage" icon={Layers} value={stage} onChange={(v) => { setStage(v); setPage(1); }} options={stagesHere} allLabel="All" counts={optionCounts.stage} />
-            <FilterPill label="Status" icon={CircleDot} value={pending} onChange={(v) => { setPending(v); setPage(1); }} options={pendingHere} allLabel="All" counts={optionCounts.pending} />
-            <FilterPill label="Loss type" icon={Car} value={loss} onChange={(v) => { setLoss(v); setPage(1); }} options={lossHere} allLabel="All" counts={optionCounts.loss} />
             {anyFilter && (
               <button type="button" onClick={clearFilters} className="flex h-8 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold text-teal-700 hover:bg-teal-50">
                 <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
@@ -968,6 +955,26 @@ export default function ODWorkQueue() {
                   </span>
                 );
               })()}
+              {/* Filters button – opens / closes the filter pills; the badge counts filters still applied while closed */}
+              {(() => {
+                const active = [tab !== "all", stage, pending, loss].filter(Boolean).length;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setFiltersOpen((v) => !v)}
+                    aria-expanded={filtersOpen}
+                    aria-controls="wq-filters"
+                    aria-label={`Filters${active ? ` (${active} applied)` : ""}`}
+                    className={`flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[12.5px] font-semibold ${
+                      filtersOpen || active ? "border-teal-600 bg-teal-50 text-teal-900" : "border-slate-300 bg-white text-slate-800 hover:border-slate-400"
+                    }`}
+                  >
+                    <ListFilter className="h-4 w-4" aria-hidden="true" />
+                    Filters
+                    {active > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-teal-700 px-1 text-[10.5px] font-bold text-white" aria-hidden="true">{active}</span>}
+                  </button>
+                );
+              })()}
               <FilterPill
                 label="Sort"
                 icon={ArrowUpDown}
@@ -976,18 +983,22 @@ export default function ODWorkQueue() {
                 options={SORTS}
                 showClear={false}
                 align="right"
+                shape="box"
               />
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setColsOpen((v) => !v)}
                 aria-expanded={colsOpen}
-                className={`flex h-8 items-center justify-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold ${
+                aria-label={`Columns${hidden.length ? ` (${COLUMNS.length - hidden.length} shown)` : ""}`}
+                title="Columns"
+                className={`flex h-8 items-center justify-center gap-1.5 rounded-lg border px-3 text-[12.5px] font-semibold ${
                   hidden.length ? "border-teal-600 bg-teal-50 text-teal-900" : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
                 }`}
               >
                 <Columns3 className="h-3.5 w-3.5" aria-hidden="true" />
-                Columns{hidden.length ? ` (${COLUMNS.length - hidden.length})` : ""}
+                <span className="hidden min-[1500px]:inline">Columns</span>
+                {hidden.length ? <span>{`${COLUMNS.length - hidden.length}`}</span> : null}
               </button>
               {colsOpen && (
                 <>
@@ -1017,6 +1028,26 @@ export default function ODWorkQueue() {
             </div>
             </div>
           </div>
+
+          </div>
+          {/* Filter row – opens under the toolbar from the Filters button */}
+          {filtersOpen && (
+          <div id="wq-filters" className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white px-2.5 py-2">
+          {/* Show – was the All open / Due today / SLA breached / At risk / Docs pending / NBNR tabs */}
+          <FilterPill
+            label="Show"
+            icon={Eye}
+            value={tab === "all" ? "" : tab}
+            onChange={(v) => setTab(v || "all")}
+            options={tabsHere.filter((t) => t.key !== "all").map((t) => ({ key: t.key, label: t.label }))}
+            allLabel="All open"
+            counts={{ __all: counts.all, ...counts }}
+          />
+          <FilterPill label="Stage" icon={Layers} value={stage} onChange={(v) => { setStage(v); setPage(1); }} options={stagesHere} allLabel="All" counts={optionCounts.stage} />
+          <FilterPill label="Status" icon={CircleDot} value={pending} onChange={(v) => { setPending(v); setPage(1); }} options={pendingHere} allLabel="All" counts={optionCounts.pending} />
+          <FilterPill label="Loss type" icon={Car} value={loss} onChange={(v) => { setLoss(v); setPage(1); }} options={lossHere} allLabel="All" counts={optionCounts.loss} />
+          </div>
+          )}
 
           {/* Table – one value per column; claim no stays visible when scrolling sideways */}
           {/* about 9 rows in view; header, Claim no and Actions stay put while the rest scrolls */}
