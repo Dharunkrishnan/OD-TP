@@ -52,7 +52,7 @@ import {
 import { useAuth, getRole, isDualAccess } from "../../auth";
 import ProfileMenu from "./ProfileMenu";
 
-// Menu for OD Claims Handler. Queue / NBNR / Docs badges are counted live from the open queue
+// Menu for OD Claims Handler. No count badges on the menu – counts live on the pages themselves
 // (closed claims drop out) – see handlerMenu() below.
 const HANDLER_MENU = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, to: "/od/dashboard" },
@@ -389,7 +389,7 @@ export default function ODShell({ active = "dashboard", title, subtitle, headerS
                     type="button"
                     onClick={() => go(item)}
                     aria-current={isActive ? "page" : undefined}
-                    aria-label={c ? `${item.label}${item.badge != null ? `, ${item.badge}` : ""}` : undefined}
+                    aria-label={c ? item.label : undefined}
                     className={`group relative flex h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${
                       c ? "lg:justify-center lg:px-0" : ""
                     } ${
@@ -400,18 +400,8 @@ export default function ODShell({ active = "dashboard", title, subtitle, headerS
                   >
                     <span className="relative flex-none">
                       <Icon className={`h-[18px] w-[18px] ${isActive ? "text-teal-300" : ""}`} aria-hidden="true" />
-                      {c && item.badge != null && (
-                        <span className="absolute -right-2.5 -top-2 hidden min-w-[18px] rounded-full bg-teal-500 px-1 text-center text-[11px] font-bold leading-[16px] text-[#0B1F3A] lg:block">
-                          {item.badge}
-                        </span>
-                      )}
                     </span>
                     <span className={`flex-1 truncate ${hideWhenCollapsed}`}>{item.label}</span>
-                    {item.badge != null && (
-                      <span className={`rounded-full bg-white/10 px-2 py-0.5 text-[12px] font-semibold text-slate-200 ${hideWhenCollapsed}`}>
-                        {item.badge}
-                      </span>
-                    )}
                     <Tip show={c}>{item.label}</Tip>
                   </button>
                 </li>
