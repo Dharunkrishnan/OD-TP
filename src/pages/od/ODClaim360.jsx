@@ -1992,7 +1992,7 @@ function ClaimPage() {
         <>
         {/* Work area: tabs + stage TAT + Activity drawer toggle; drawer opens on the right */}
         <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-2 ${drawer ? "lg:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
-          <Card>
+          <Card className="self-stretch">
             <div className="flex flex-wrap items-center justify-between gap-y-1 border-b border-slate-200 pl-2">
             <div role="tablist" aria-label="Claim sections" className="flex flex-wrap">
               {TABS.map((t) => {
@@ -2253,7 +2253,10 @@ function ClaimPage() {
 
           {/* ---------------- Activity drawer: Notes · Timeline · Checks ---------------- */}
           {drawer && (
-            <aside id="claim-activity" aria-label="Claim activity" className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white lg:sticky lg:top-2 lg:max-h-[calc(100vh-7rem)]">
+            // the drawer panel runs the full height of the work area (no grey gap under it);
+            // its content stays in view while the page scrolls
+            <aside id="claim-activity" aria-label="Claim activity" className="rounded-xl border border-slate-200 bg-white lg:self-stretch">
+              <div className="flex flex-col overflow-hidden lg:sticky lg:top-2 lg:max-h-[calc(100vh-7rem)]">
               <div className="flex flex-none items-center gap-1 border-b border-slate-100 p-1.5">
                 <div role="tablist" aria-label="Activity" className="flex flex-1 gap-1 rounded-lg bg-slate-100 p-0.5">
                   {[
@@ -2448,6 +2451,7 @@ function ClaimPage() {
             </Card>
                   </div>
                 )}
+              </div>
               </div>
             </aside>
           )}
