@@ -28,7 +28,8 @@ function Chip({ chip }) {
   );
 }
 
-export default function ClaimTimeline({ steps, highlight = null, compact = false }) {
+// narrow = side drawer: no date column – date and time go on the card's first line
+export default function ClaimTimeline({ steps, highlight = null, compact = false, narrow = false }) {
   const [show, setShow] = useState("all");
   const done = steps.filter((s) => s.state === "done").length;
   const breached = steps.filter((s) => s.chip?.kind === "breach" || s.chip?.kind === "overdue").length;
@@ -41,7 +42,7 @@ export default function ClaimTimeline({ steps, highlight = null, compact = false
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+      <div className={`flex flex-wrap items-center justify-between gap-2 ${narrow ? "px-3 pb-1 pt-2" : "px-3 py-2"}`}>
         <div role="radiogroup" aria-label="Show steps" className="inline-flex overflow-hidden rounded-md border border-slate-300">
           {filters.map(([k, l]) => (
             <button
@@ -50,9 +51,9 @@ export default function ClaimTimeline({ steps, highlight = null, compact = false
               role="radio"
               aria-checked={show === k}
               onClick={() => setShow(k)}
-              className={`h-7 px-2.5 text-[12px] font-medium ${show === k ? "bg-[#0B1F3A] text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+              className={`${narrow ? "h-6 px-2 text-[11.5px]" : "h-7 px-2.5 text-[12px]"} whitespace-nowrap font-medium ${show === k ? "bg-[#0B1F3A] text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
             >
-              {l}
+              {narrow ? l.replace(" steps", "") : l}
             </button>
           ))}
         </div>
@@ -80,7 +81,8 @@ export default function ClaimTimeline({ steps, highlight = null, compact = false
                     : "bg-teal-700";
           const hl = highlight != null && s.lifecycle === highlight;
           return (
-            <li key={s.key} className={`grid ${compact ? "grid-cols-[76px_30px_minmax(0,1fr)]" : "grid-cols-[92px_34px_minmax(0,1fr)]"} items-start`}>
+            <li key={s.key} className={`grid ${narrow ? "grid-cols-[30px_minmax(0,1fr)]" : compact ? "grid-cols-[76px_30px_minmax(0,1fr)]" : "grid-cols-[92px_34px_minmax(0,1fr)]"} items-start`}>
+              {!narrow && (
               <div className="pr-1 pt-1 text-right text-[12px] leading-tight">
                 {s.when ? (
                   <>
@@ -91,6 +93,7 @@ export default function ClaimTimeline({ steps, highlight = null, compact = false
                   <div className="text-slate-500">{s.state === "current" ? "Now" : "Pending"}</div>
                 )}
               </div>
+              )}
               <div className="relative flex justify-center self-stretch">
                 <span className={`absolute w-0.5 bg-slate-300 ${first ? "top-3.5" : "top-0"} ${last ? "h-3.5" : "bottom-0"}`} aria-hidden="true" />
                 <span className={`relative mt-0.5 grid h-[26px] w-[26px] place-items-center rounded-full text-white ring-[3px] ring-white ${node}`} aria-hidden="true">
@@ -102,6 +105,11 @@ export default function ClaimTimeline({ steps, highlight = null, compact = false
                   s.state === "current" ? "border-[#0B1F3A] ring-1 ring-[#0B1F3A]" : hl ? "border-teal-300 bg-teal-50/40" : "border-slate-200"
                 } ${s.state === "todo" ? "bg-slate-50" : hl ? "" : "bg-white"}`}
               >
+                {narrow && (
+                  <p className="mb-0.5 text-[11.5px] tabular-nums text-slate-500">
+                    {s.when ? `${dt(s.when.date)} · ${s.when.time}` : s.state === "current" ? "Now" : "Pending"}
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center gap-1">
                   <span className={`text-[12.5px] font-semibold ${s.state === "todo" ? "text-slate-500" : "text-[#0B1F3A]"}`}>{s.stage}</span>
                   <span className="inline-flex h-[18px] items-center rounded bg-slate-100 px-1.5 text-[11px] font-medium text-slate-700">{s.team}</span>

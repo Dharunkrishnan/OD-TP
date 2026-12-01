@@ -2320,7 +2320,7 @@ function ClaimPage() {
               <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
                 <div role="radiogroup" aria-label="Timeline view" className="inline-flex overflow-hidden rounded-md border border-slate-300">
                   {[
-                    ["journey", "Claim journey"],
+                    ["journey", "Journey"],
                     ["activity", `All activity (${timeline.length})`],
                   ].map(([k, l]) => (
                     <button
@@ -2329,16 +2329,15 @@ function ClaimPage() {
                       role="radio"
                       aria-checked={timelineView === k}
                       onClick={() => setTimelineView(k)}
-                      className={`h-7 px-2.5 text-[12px] font-medium ${timelineView === k ? "bg-[#0B1F3A] text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+                      className={`h-7 whitespace-nowrap px-3 text-[12px] font-medium ${timelineView === k ? "bg-[#0B1F3A] text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
                     >
                       {l}
                     </button>
                   ))}
                 </div>
-                <span className="text-[12px] text-slate-500">{timelineView === "journey" ? "Key steps with SLA and regulatory basis" : "Every action, note, call and document – audit trail"}</span>
               </div>
               {timelineView === "journey" ? (
-                <ClaimTimeline steps={journey} />
+                <ClaimTimeline steps={journey} narrow />
               ) : (
               <ol className="relative px-4 py-3">
                 {timeline.map((e, i) => (

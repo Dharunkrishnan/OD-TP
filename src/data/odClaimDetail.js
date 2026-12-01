@@ -421,7 +421,7 @@ export function getClaimDetail(claimNo) {
   const t = [];
   const push = (dayOffset, time, event, by, detail) =>
     t.push({ date: addDays(row.regDate, dayOffset), time, event, by, detail });
-  push(0, lossTime < "20:00" ? "21:10" : "09:40", "Claim intimated", loss.intimationChannel, `Loss on ${row.lossDate} · ${loss.place}`);
+  push(0, lossTime < "20:00" ? "21:10" : "09:40", "Claim intimated", loss.intimationChannel, `Loss on ${new Date(row.lossDate + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })} · ${loss.place}`);
   if (isNbnr) {
     push(0, "21:11", "Parked as NBNR", "System (auto)", row.nextAction);
   } else {
