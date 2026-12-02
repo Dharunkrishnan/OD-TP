@@ -26,7 +26,7 @@ export function ViewSwitch({ views, value, onChange, label }) {
             aria-label={NAMES[v]}
             title={NAMES[v]}
             onClick={() => onChange(v)}
-            className={`grid h-6 w-7 place-items-center rounded-md ${on ? "bg-white text-[#0B1F3A] shadow-[0_1px_2px_rgba(15,23,42,0.15)]" : "text-slate-500 hover:text-slate-800"}`}
+            className={`grid h-6 w-7 place-items-center rounded-md ${on ? "bg-white text-[#0B1F3A] shadow-[0_1px_2px_rgba(15,23,42,0.15)]" : "text-slate-600 hover:text-slate-900"}`}
           >
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -104,8 +104,9 @@ export function PieView({ items, donut, onPick, centre, unit = "claims" }) {
 /* ------------------------------------------------------------------ */
 export function BarView({ items, onPick, highlight }) {
   const max = Math.max(1, ...items.map((i) => i.count));
+  const roomy = items.length <= 5; // few rows → thicker bars, so the chart fills its panel
   return (
-    <ul className="flex flex-col gap-1 px-4 py-3">
+    <ul className={`flex flex-col px-4 py-3 ${roomy ? "gap-3" : "gap-1"}`}>
       {items.map((i) => {
         const strong = highlight && highlight(i);
         return (
@@ -115,11 +116,11 @@ export function BarView({ items, onPick, highlight }) {
               disabled={!i.count}
               onClick={() => onPick(i)}
               aria-label={`${i.label}: ${i.count}${i.count ? " – open in My Work Queue" : ""}`}
-              className="grid w-full grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)_2rem] items-center gap-2 rounded px-1 py-0.5 text-left text-[12.5px] hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-transparent"
+              className={`grid w-full grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)_2rem] items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-transparent ${roomy ? "text-[13px]" : "text-[12.5px]"}`}
             >
               <span className={`truncate ${strong ? "font-semibold text-slate-900" : "text-slate-700"}`}>{i.label}</span>
-              <span className="h-2 rounded-full bg-slate-100">
-                <span className="block h-2 rounded-full" style={{ width: `${(i.count / max) * 100}%`, background: i.color }} />
+              <span className={`${roomy ? "h-4" : "h-2"} rounded-full bg-slate-100`}>
+                <span className={`block ${roomy ? "h-4" : "h-2"} rounded-full`} style={{ width: `${(i.count / max) * 100}%`, background: i.color }} />
               </span>
               <span className="text-right font-semibold tabular-nums text-slate-900">{i.count}</span>
             </button>
@@ -158,6 +159,45 @@ export function ColumnView({ items, onPick, height = 120 }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Table – label, count, share                                         */
+/* ------------------------------------------------------------------ */
+export function TableView({ items, onPick, unit = "Claims" }) {
+  const total = items.reduce((t, i) => t + i.count, 0);
+  return (
+    <div className="px-4 py-2">
+      <table className="w-full text-left text-[12.5px]">
+        <thead>
+          <tr className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+            <th scope="col" className="py-1.5 font-semibold">Group</th>
+            <th scope="col" className="py-1.5 text-right font-semibold">{unit}</th>
+            <th scope="col" className="py-1.5 text-right font-semibold">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((i) => (
+            <tr key={i.key} className="border-t border-slate-100">
+              <td className="py-1.5">
+                <button type="button" disabled={!i.count} onClick={() => onPick(i)} className="flex items-center gap-2 text-left text-slate-800 hover:underline disabled:no-underline">
+                  <i className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: i.color }} aria-hidden="true" />
+                  {i.label}
+                </button>
+              </td>
+              <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{i.count}</td>
+              <td className="py-1.5 text-right tabular-nums text-slate-600">{total ? Math.round((i.count / total) * 100) : 0}%</td>
+            </tr>
+          ))}
+          <tr className="border-t border-slate-300 font-semibold">
+            <td className="py-1.5 text-slate-900">Total</td>
+            <td className="py-1.5 text-right tabular-nums text-slate-900">{total}</td>
+            <td className="py-1.5 text-right tabular-nums text-slate-600">100%</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   );
 }
