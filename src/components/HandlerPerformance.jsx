@@ -87,7 +87,7 @@ export default function HandlerPerformance() {
       </div>
 
       {/* ---------------- Key figures ---------------- */}
-      <section aria-label="Key figures" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Figure label="Open claims" value={s.open} sub="Still in progress – SLA and TAT counted at closure" onClick={() => navigate("/od/worklist")} />
         <Figure
           label={`Closed · ${periodLabel.toLowerCase()}`}
@@ -104,7 +104,7 @@ export default function HandlerPerformance() {
         <Figure label="Outstanding reserve" value={lakh(s.outstanding)} sub={`On my ${s.open} open claims`} />
       </section>
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         {/* ---------------- Ageing of open claims ---------------- */}
         <Panel id="ageing" title="Ageing of open claims" right={<span className="text-[12px] text-slate-600">Days since registration</span>}>
           <div className="flex flex-col gap-2.5 px-4 py-3">

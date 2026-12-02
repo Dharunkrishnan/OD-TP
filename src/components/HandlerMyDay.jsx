@@ -191,7 +191,7 @@ export default function HandlerMyDay() {
       </div>
 
       {/* ---------------- Today's priorities ---------------- */}
-      <section aria-label="Today's priorities" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Today's priorities" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Overdue" value={overdue} sub="SLA breached – act first" Icon={AlertTriangle} iconCls="bg-red-100 text-red-700" valueCls="text-red-700" onClick={overdue ? () => navigate(queueLink({}, { sla: "breach" })) : undefined} />
         <StatCard label="Due today" value={dueToday} sub="Breaches within 24 h" Icon={Clock} iconCls="bg-amber-100 text-amber-700" valueCls="text-amber-700" onClick={dueToday ? () => navigate(queueLink({}, { due: "due" })) : undefined} />
         <StatCard label="Returned to me" value={returned} sub="Query from reviewer – resubmit" Icon={Undo2} iconCls="bg-rose-100 text-rose-700" onClick={returned ? () => navigate(queueLink({}, { status: "Returned" })) : undefined} />
@@ -205,7 +205,7 @@ export default function HandlerMyDay() {
         />
       </section>
 
-      <div className="grid min-h-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.75fr)_minmax(320px,1fr)]">
+      <div className="grid min-h-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(300px,1fr)]">
         {/* ---------------- Act now ---------------- */}
         <Panel id="act-now" title="Act now" right={<span className="text-[12px] text-slate-600">Most urgent first</span>}>
           {act.length === 0 ? (
