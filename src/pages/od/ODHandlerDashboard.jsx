@@ -12,7 +12,7 @@ import { useSearchParams } from "react-router-dom";
 import { ListTodo, BarChart3 } from "lucide-react";
 import ODShell from "../../components/layout/ODShell";
 import HandlerMyDay from "../../components/HandlerMyDay";
-import HandlerPerformance from "../../components/HandlerPerformance";
+import HandlerPerformance, { PeriodSwitch } from "../../components/HandlerPerformance";
 
 const VIEWS = [
   { key: "myday", label: "My Day", Icon: ListTodo, hint: "Claims and tasks to act on today" },
@@ -24,6 +24,7 @@ export default function ODHandlerDashboard() {
   const view = params.get("view") === "performance" ? "performance" : "myday";
   const setView = (v) => setParams(v === "performance" ? { view: v } : {}, { replace: true });
   const [toast, setToast] = useState("");
+  const [period, setPeriod] = useState("30"); // Performance: closed claims in the last 30 / 90 days / this FY
 
   function notBuilt(what) {
     setToast(`${what} – this page comes in a later build step.`);
@@ -51,12 +52,14 @@ export default function ODHandlerDashboard() {
           </button>
         ))}
       </div>
+      {/* Performance: the period switch sits right next to the tabs */}
+      {view === "performance" && <PeriodSwitch value={period} onChange={setPeriod} />}
     </div>
   );
 
   return (
     <ODShell active="dashboard" title="My Dashboard" headerSlot={viewTabs} onNavigateMissing={notBuilt}>
-      {view === "myday" ? <HandlerMyDay /> : <HandlerPerformance />}
+      {view === "myday" ? <HandlerMyDay /> : <HandlerPerformance period={period} />}
       {toast && (
         <div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[#0B1F3A] px-4 py-2.5 text-sm text-white shadow-lg">
           {toast}

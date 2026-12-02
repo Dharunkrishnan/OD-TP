@@ -67,9 +67,28 @@ function Figure({ label, value, sub, valueCls = "text-slate-900", onClick }) {
   );
 }
 
-export default function HandlerPerformance() {
+// Period switch for the header – sits next to the My Day / Performance tabs
+export function PeriodSwitch({ value, onChange }) {
+  return (
+    <div role="radiogroup" aria-label="Closed claims in" className="inline-flex flex-none overflow-hidden rounded-lg border border-slate-300">
+      {PERF_PERIODS.map((p) => (
+        <button
+          key={p.key}
+          type="button"
+          role="radio"
+          aria-checked={value === p.key}
+          onClick={() => onChange(p.key)}
+          className={`h-8 whitespace-nowrap px-3 text-[12.5px] font-semibold ${value === p.key ? "bg-[#0B1F3A] text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+        >
+          {p.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function HandlerPerformance({ period = "30" }) {
   const navigate = useNavigate();
-  const [period, setPeriod] = useState("30");
   const [views, setViews] = useState(readViews);
   const setView = (panel, v) => {
     const next = { ...views, [panel]: v };
@@ -92,27 +111,8 @@ export default function HandlerPerformance() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-end justify-between gap-3 px-1">
-        <div>
-          <h1 className="text-[18px] font-bold leading-tight text-[#0B1F3A]">Performance</h1>
-          <p className="text-[12.5px] text-slate-600">My claims · as on {asOn}</p>
-        </div>
-        <div role="radiogroup" aria-label="Closed in" className="inline-flex overflow-hidden rounded-lg border border-slate-300">
-          {PERF_PERIODS.map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              role="radio"
-              aria-checked={period === p.key}
-              onClick={() => setPeriod(p.key)}
-              className={`h-8 px-3.5 text-[12.5px] font-semibold ${period === p.key ? "bg-[#0B1F3A] text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
+      {/* page title for screen readers only – the header tab already says "Performance"; the period switch stays */}
+      <h1 className="sr-only">Performance – my claims as on {asOn}</h1>
       {/* ---------------- Key figures ---------------- */}
       <section aria-label="Key figures" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <Figure label="Open claims" value={s.open} sub="In progress – SLA and TAT counted at closure" onClick={() => navigate("/od/worklist")} />
