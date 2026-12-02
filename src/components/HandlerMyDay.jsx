@@ -24,7 +24,7 @@ import { managerDecisions } from "../data/handlerRequests";
 import { isoToday, reserveVariance, DATA_EVENT } from "../data/claimWork";
 
 const DIARY_KEY = "smartclaims-diary"; // shared with My Work Queue
-const PANEL = "min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white";
+const PANEL = "flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white";
 const ACT_LIMIT = 8;
 const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
 
@@ -67,8 +67,8 @@ function tatOf(sla) {
 function Panel({ id, title, right, children, className = "" }) {
   return (
     <section aria-labelledby={id} className={`${PANEL} ${className}`}>
-      <header className="flex min-h-[46px] items-center justify-between gap-2 border-b border-slate-200 px-4 py-2">
-        <h2 id={id} className="text-[15px] font-semibold text-[#0B1F3A]">
+      <header className="flex min-h-[40px] items-center justify-between gap-2 border-b border-slate-200 px-4 py-2">
+        <h2 id={id} className="text-[14px] font-semibold text-[#0B1F3A]">
           {title}
         </h2>
         {right}
@@ -81,17 +81,17 @@ function Panel({ id, title, right, children, className = "" }) {
 function StatCard({ label, value, sub, Icon, iconCls, valueCls = "text-slate-900", onClick }) {
   const body = (
     <>
-      <span className={`grid h-[42px] w-[42px] flex-none place-items-center rounded-full ${iconCls}`}>
-        <Icon className="h-5 w-5" aria-hidden="true" />
+      <span className={`grid h-9 w-9 flex-none place-items-center rounded-full ${iconCls}`}>
+        <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
       </span>
       <span className="min-w-0 text-left">
-        <span className="block text-[12.5px] font-semibold text-slate-700">{label}</span>
-        <span className={`block text-[28px] font-bold leading-tight tabular-nums ${valueCls}`}>{value}</span>
+        <span className="block text-[12px] font-semibold text-slate-700">{label}</span>
+        <span className={`block text-[22px] font-bold leading-tight tabular-nums ${valueCls}`}>{value}</span>
         <span className="block truncate text-[12px] text-slate-600">{sub}</span>
       </span>
     </>
   );
-  const cls = "flex min-w-0 items-center gap-3.5 rounded-xl border border-slate-200 bg-white px-4 py-3.5";
+  const cls = "flex min-w-0 items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5";
   return onClick ? (
     <button type="button" onClick={onClick} className={`${cls} transition hover:border-teal-600/50 hover:shadow-sm`}>
       {body}
@@ -182,16 +182,16 @@ export default function HandlerMyDay() {
   const today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="px-1">
-        <h1 className="text-[22px] font-bold leading-tight text-[#0B1F3A]">My Day</h1>
-        <p className="text-[13px] text-slate-600">
+        <h1 className="text-[18px] font-bold leading-tight text-[#0B1F3A]">My Day</h1>
+        <p className="text-[12.5px] text-slate-600">
           {today} · {needToday ? `${needToday} claims need action today` : "Nothing due today"}
         </p>
       </div>
 
       {/* ---------------- Today's priorities ---------------- */}
-      <section aria-label="Today's priorities" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section aria-label="Today's priorities" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <StatCard label="Overdue" value={overdue} sub="SLA breached – act first" Icon={AlertTriangle} iconCls="bg-red-100 text-red-700" valueCls="text-red-700" onClick={overdue ? () => navigate(queueLink({}, { sla: "breach" })) : undefined} />
         <StatCard label="Due today" value={dueToday} sub="Breaches within 24 h" Icon={Clock} iconCls="bg-amber-100 text-amber-700" valueCls="text-amber-700" onClick={dueToday ? () => navigate(queueLink({}, { due: "due" })) : undefined} />
         <StatCard label="Returned to me" value={returned} sub="Query from reviewer – resubmit" Icon={Undo2} iconCls="bg-rose-100 text-rose-700" onClick={returned ? () => navigate(queueLink({}, { status: "Returned" })) : undefined} />
@@ -205,7 +205,7 @@ export default function HandlerMyDay() {
         />
       </section>
 
-      <div className="grid min-h-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(300px,1fr)]">
+      <div className="grid min-h-0 grid-cols-1 items-stretch gap-3 lg:grid-cols-[minmax(0,1.8fr)_minmax(290px,1fr)]">
         {/* ---------------- Act now ---------------- */}
         <Panel id="act-now" title="Act now" right={<span className="text-[12px] text-slate-600">Most urgent first</span>}>
           {act.length === 0 ? (
@@ -214,10 +214,10 @@ export default function HandlerMyDay() {
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] table-fixed border-collapse text-left text-[13px]">
+              <table className="w-full min-w-[640px] table-fixed border-collapse text-left text-[12.5px]">
                 <thead>
-                  <tr className="bg-slate-50 text-[11.5px] font-semibold uppercase tracking-wide text-slate-600">
-                    <th scope="col" className="w-[26%] py-2 pl-4 font-semibold">Claim</th>
+                  <tr className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                    <th scope="col" className="w-[26%] py-1.5 pl-4 font-semibold">Claim</th>
                     <th scope="col" className="py-2 pr-2 font-semibold">Next action</th>
                     <th scope="col" className="w-[17%] py-2 pr-2 font-semibold">Stage</th>
                     <th scope="col" className="w-[13%] py-2 pr-2 font-semibold">Status</th>
@@ -230,9 +230,9 @@ export default function HandlerMyDay() {
                     const t = tatOf(r.sla);
                     return (
                       <tr key={r.claimNo} className="border-t border-slate-100 align-middle">
-                        <td className="py-2 pl-4 pr-2">
-                          <span className="block font-mono text-[12.5px] font-semibold text-teal-800">{r.claimNo}</span>
-                          <span className="block truncate text-[12px] text-slate-600">
+                        <td className="py-1.5 pl-4 pr-2">
+                          <span className="block font-mono text-[12px] font-semibold text-teal-800">{r.claimNo}</span>
+                          <span className="block truncate text-[11.5px] text-slate-600">
                             {r.regNo} · {r.insured}
                           </span>
                         </td>
@@ -245,16 +245,16 @@ export default function HandlerMyDay() {
                             {r.status}
                           </span>
                         </td>
-                        <td className={`py-2 pr-2 ${t.bg}`} title={r.sla.label}>
-                          <span className={`block text-[13.5px] font-bold tabular-nums ${t.fg}`}>{t.value}</span>
-                          <span className="block text-[11.5px] text-slate-600">{t.state}</span>
+                        <td className={`py-1.5 pr-2 ${t.bg}`} title={r.sla.label}>
+                          <span className={`block text-[13px] font-bold leading-4 tabular-nums ${t.fg}`}>{t.value}</span>
+                          <span className="block text-[11px] leading-4 text-slate-600">{t.state}</span>
                         </td>
                         <td className="pr-4">
                           <span className="flex items-center justify-end gap-1">
-                            <button type="button" onClick={() => openClaim(r.claimNo)} aria-label={`View ${r.claimNo}`} title="View claim" className="grid h-8 w-8 place-items-center rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                            <button type="button" onClick={() => openClaim(r.claimNo)} aria-label={`View ${r.claimNo}`} title="View claim" className="grid h-7 w-7 place-items-center rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900">
                               <Eye className="h-4 w-4" aria-hidden="true" />
                             </button>
-                            <button type="button" onClick={() => openClaim(r.claimNo, true)} aria-label={`Work on ${r.claimNo}`} title="Work on claim" className="grid h-8 w-8 place-items-center rounded-md text-slate-600 hover:bg-teal-50 hover:text-teal-800">
+                            <button type="button" onClick={() => openClaim(r.claimNo, true)} aria-label={`Work on ${r.claimNo}`} title="Work on claim" className="grid h-7 w-7 place-items-center rounded-md text-slate-600 hover:bg-teal-50 hover:text-teal-800">
                               <Pencil className="h-4 w-4" aria-hidden="true" />
                             </button>
                           </span>
@@ -266,21 +266,21 @@ export default function HandlerMyDay() {
               </table>
             </div>
           )}
-          <button type="button" onClick={() => navigate("/od/worklist")} className="flex w-full items-center justify-center gap-1 border-t border-slate-200 py-2.5 text-[13px] font-semibold text-teal-700 hover:bg-teal-50/50">
+          <button type="button" onClick={() => navigate("/od/worklist")} className="mt-auto flex w-full items-center justify-center gap-1 border-t border-slate-200 py-2 text-[12.5px] font-semibold text-teal-700 hover:bg-teal-50/50">
             View all {open.length} in My Work Queue <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </Panel>
 
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-3">
           {/* ---------------- Today's diary ---------------- */}
           <Panel id="diary" title="Today's diary" right={<span className="rounded-full bg-teal-100 px-2.5 text-[12px] font-semibold leading-5 text-teal-800">{diaryLeft} left</span>}>
             <ul className="px-4 py-1">
               {todayList.map((d) => (
-                <li key={`${d.i}-${d.time}`} className="flex items-start gap-2.5 border-b border-slate-100 py-2 last:border-0">
+                <li key={`${d.i}-${d.time}`} className="flex items-start gap-2.5 border-b border-slate-100 py-1.5 last:border-0">
                   <input type="checkbox" checked={!!d.done} onChange={() => toggleDiary(d.i)} aria-label={`Mark ${d.time} ${d.text} ${d.done ? "not done" : "done"}`} className="mt-0.5 h-4 w-4 flex-none accent-teal-700" />
-                  <span className="w-11 flex-none text-[13px] font-semibold tabular-nums text-slate-900">{d.time}</span>
+                  <span className="w-10 flex-none text-[12.5px] font-semibold tabular-nums text-slate-900">{d.time}</span>
                   <span className="min-w-0 flex-1">
-                    <span className={`block text-[13px] leading-snug ${d.done ? "text-slate-500 line-through" : "text-slate-900"}`}>{d.text}</span>
+                    <span className={`block text-[12.5px] leading-snug ${d.done ? "text-slate-500 line-through" : "text-slate-900"}`}>{d.text}</span>
                     <button type="button" onClick={() => openClaim(d.claimNo)} className="font-mono text-[11.5px] text-teal-700 hover:underline">
                       {d.claimNo}
                     </button>
@@ -293,20 +293,20 @@ export default function HandlerMyDay() {
           </Panel>
 
           {/* ---------------- Alerts and approvals ---------------- */}
-          <Panel id="alerts" title="Alerts and approvals" right={<span className="text-[12px] text-slate-600">Act on these</span>}>
+          <Panel id="alerts" className="flex-1" title="Alerts and approvals" right={<span className="text-[12px] text-slate-600">Act on these</span>}>
             <ul className="px-4 py-1">
               {alerts.map((a) => (
-                <li key={a.key} className="flex items-start gap-2.5 border-b border-slate-100 py-2 last:border-0">
-                  <span className={`grid h-7 w-7 flex-none place-items-center rounded-full text-[13px] font-bold ${a.tone}`} aria-hidden="true">
+                <li key={a.key} className="flex items-center gap-2.5 border-b border-slate-100 py-1.5 last:border-0">
+                  <span className={`grid h-6 w-6 flex-none place-items-center rounded-full text-[12px] font-bold ${a.tone}`} aria-hidden="true">
                     {a.mark}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[13px] font-semibold text-slate-900">{a.title}</span>
-                    <span className="block truncate text-[12px] text-slate-600" title={a.text}>
+                    <span className="block text-[12.5px] font-semibold text-slate-900">{a.title}</span>
+                    <span className="block truncate text-[11.5px] text-slate-600" title={a.text}>
                       {a.text}
                     </span>
                   </span>
-                  <button type="button" onClick={() => openClaim(a.no, a.edit)} aria-label={`${a.cta} – ${a.no}`} className="flex-none whitespace-nowrap rounded-lg border border-slate-300 px-2.5 py-1 text-[12px] font-semibold text-slate-900 hover:border-teal-600 hover:text-teal-800">
+                  <button type="button" onClick={() => openClaim(a.no, a.edit)} aria-label={`${a.cta} – ${a.no}`} className="flex-none whitespace-nowrap rounded-md border border-slate-300 px-2 py-0.5 text-[12px] font-semibold text-slate-900 hover:border-teal-600 hover:text-teal-800">
                     {a.cta}
                   </button>
                 </li>
