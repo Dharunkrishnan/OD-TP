@@ -3,8 +3,9 @@
 // The Claims Handler is also the surveyor (one persona).
 // Two views, switched from the header:
 //   My Day      – the work to act on today            → components/HandlerMyDay.jsx
-//   Performance – SLA, TAT, ageing, pending, outcomes  → components/HandlerPerformance.jsx
-// Catalogue: 160, 161, 166, 168, 180, 181, 182, 184. All figures are live and open My Work Queue.
+//   Performance – closed-claim SLA / TAT, ageing and reserve → components/HandlerPerformance.jsx
+// Catalogue: 160, 161, 166, 168, 180, 181, 182. No counts on the tabs (counts live on the pages).
+// Performance: SLA % and TAT from closed claims only.
 
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -15,7 +16,7 @@ import HandlerPerformance from "../../components/HandlerPerformance";
 
 const VIEWS = [
   { key: "myday", label: "My Day", Icon: ListTodo, hint: "Claims and tasks to act on today" },
-  { key: "performance", label: "Performance", Icon: BarChart3, hint: "SLA, TAT, ageing and outcomes of my claims" },
+  { key: "performance", label: "Performance", Icon: BarChart3, hint: "SLA and TAT of closed claims, ageing and reserve of open claims" },
 ];
 
 export default function ODHandlerDashboard() {
@@ -50,7 +51,6 @@ export default function ODHandlerDashboard() {
           </button>
         ))}
       </div>
-      <span className="hidden truncate text-[12px] text-slate-500 md:inline">{VIEWS.find((t) => t.key === view).hint}</span>
     </div>
   );
 

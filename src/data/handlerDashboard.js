@@ -94,6 +94,8 @@ const pipeIndex = (stage) => TAT_PIPE.findIndex((t) => t.stage === stage);
 /* ------------------------------------------------------------------ */
 /* Matching – shared with My Work Queue                                */
 /* ------------------------------------------------------------------ */
+// handler = surveyor: claims still waiting for (or in) the handler's own inspection
+export const INSPECTION_STAGES = ["Registered", "Survey pending"];
 export const IRDAI_STAGES = Object.fromEntries(IRDAI_STEPS.map((s) => [s.key, s.stages]));
 
 export function matchOpen(r, f) {
@@ -107,6 +109,8 @@ export function matchOpen(r, f) {
     if (b && (r.ageDays < b.min || r.ageDays > b.max)) return false;
   }
   if (f.irdai && !(IRDAI_STAGES[f.irdai] || []).includes(r.stage)) return false;
+  if (f.status && r.status !== f.status) return false;
+  if (f.insp && (!INSPECTION_STAGES.includes(r.stage) || /siu|investigator|ips|surveyor/i.test(r.pendingWith || ""))) return false;
   if (f.due === "all" && !(r.sla.status !== "ok" || r.dueToday)) return false;
   if (f.due === "due" && !(r.sla.status !== "breach" && (r.sla.status === "risk" || r.dueToday))) return false;
   return true;
@@ -119,7 +123,7 @@ export function matchClosed(r, f) {
 }
 
 // URL keys a dashboard link may carry, with how each reads in the queue's filter chips
-export const DRILL_KEYS = ["reg", "loss", "stage", "with", "sla", "age", "irdai", "due", "closure"];
+export const DRILL_KEYS = ["reg", "loss", "stage", "with", "sla", "age", "irdai", "due", "closure", "status", "insp"];
 const SLA_TEXT = { breach: "SLA breached", risk: "At risk (≤ 24 h)", ok: "On track" };
 const IRDAI_TEXT = Object.fromEntries(IRDAI_STEPS.map((s) => [s.key, `IRDAI: ${s.label.toLowerCase()}`]));
 export function drillLabel(key, value) {
@@ -142,6 +146,10 @@ export function drillLabel(key, value) {
       return value === "all" ? "Due today and overdue" : "Due today (not overdue)";
     case "closure":
       return `Closed: ${value}`;
+    case "status":
+      return `Status: ${value}`;
+    case "insp":
+      return "Inspection pending";
     default:
       return value;
   }
@@ -181,6 +189,7 @@ export function dashboardSummary(filters = {}) {
 
   return {
     filters: f,
+    rows: open, // open claims in this filter – the dashboard's own claims list
     kpis: {
       all: open.length + closed.length,
       open: open.length,
@@ -231,4 +240,85 @@ export function dashboardSummary(filters = {}) {
 // Loss types present in the data, for the filter
 export function lossTypes() {
   return [...new Set([...openQueue(), ...closedList()].map((r) => r.lossType))].sort();
+}
+
+/* ------------------------------------------------------------------ */
+/* Performance tab                                                     */
+/* Rule (agreed): SLA met %, TAT and IRDAI timelines are worked out    */
+/* from CLOSED claims only – an open claim's clock is still running,   */
+/* so it has no result yet. Open claims give only the count, ageing    */
+/* and outstanding reserve (catalogue 180, 166, 168).                  */
+/* ------------------------------------------------------------------ */
+export const PERF_PERIODS = [
+  { key: "30", label: "Last 30 days" },
+  { key: "90", label: "Last 90 days" },
+  { key: "fy", label: "This year (FY)" },
+];
+export const PERF_AGE_BANDS = [
+  { key: "0-7", label: "0–7 days", min: 0, max: 7, tone: "ok" },
+  { key: "8-15", label: "8–15 days", min: 8, max: 15, tone: "ok" },
+  { key: "16-30", label: "16–30 days", min: 16, max: 30, tone: "warn" },
+  { key: "30+", label: "Over 30 days", min: 31, max: Infinity, tone: "bad" },
+];
+export const IRDAI_RULES = [
+  { key: "alloc", label: "Surveyor allocated", rule: "Within 24 hours of the claim report", limit: 1 },
+  { key: "report", label: "Survey report", rule: "Within 15 days of allocation", limit: 15 },
+  { key: "decision", label: "Claim decision", rule: "Within 7 days of the survey report", limit: 7 },
+];
+const fyStart = () => {
+  const t = todayIso();
+  const y = Number(t.slice(0, 4)) - (Number(t.slice(5, 7)) < 4 ? 1 : 0);
+  return `${y}-04-01`;
+};
+function closedInPeriod(closedOn, period) {
+  if (period === "fy") return closedOn.slice(0, 10) >= fyStart();
+  return daysBetween(closedOn, todayIso()) <= Number(period) - 1;
+}
+
+export function performanceSummary(period = "30") {
+  const open = openQueue();
+  const closed = closedList().filter((r) => closedInPeriod(r.closedOn, period));
+  // claims that went through the TAT pipeline (an NBNR closure was never registered, so it has no TAT)
+  const timed = closed
+    .map((r) => {
+      const k = pipeIndex(r.stage);
+      if (k < 0) return null;
+      const upto = r.closureType === "Paid" ? TAT_PIPE.length : Math.max(1, k);
+      const total = Math.max(1, daysBetween(r.regDate, r.closedOn));
+      const stages = stageDurations(r.claimNo, upto, total);
+      const days = Math.round(stages.reduce((a, d) => a + d.days, 0) * 10) / 10; // insurer's time, garage repair time left out
+      const target = TAT_PIPE.slice(0, upto).reduce((a, t) => a + t.target, 0);
+      const by = Object.fromEntries(stages.map((d) => [d.stage, d.days]));
+      return { ...r, stages, by, days, target, met: days <= target };
+    })
+    .filter(Boolean);
+  const met = timed.filter((r) => r.met).length;
+  const avg = (xs) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
+  const irdaiOf = (key, r) => {
+    const d = r.by;
+    if (key === "alloc") return 0; // the system allocates the handler-surveyor at registration
+    if (key === "report") return d.Registered != null && d["Survey pending"] != null ? d.Registered + d["Survey pending"] : null;
+    return d.Assessment != null && d.Approval != null ? d.Assessment + d.Approval : null;
+  };
+  return {
+    period,
+    open: open.length,
+    outstanding: open.reduce((t, r) => t + (r.reserve || 0), 0),
+    ageing: PERF_AGE_BANDS.map((b) => ({ ...b, count: open.filter((r) => r.ageDays >= b.min && r.ageDays <= b.max).length })),
+    closed: closed.length,
+    closedByType: CLOSURE_TYPES.map((type) => ({ type, count: closed.filter((r) => r.closureType === type).length })).filter((x) => x.count),
+    timed: timed.length,
+    slaMet: met,
+    slaPct: timed.length ? Math.round((met / timed.length) * 100) : null,
+    avgTat: avg(timed.map((r) => r.days)),
+    irdai: IRDAI_RULES.map((m) => {
+      const vals = timed.map((r) => irdaiOf(m.key, r)).filter((v) => v != null);
+      const ok = vals.filter((v) => v <= m.limit).length;
+      return { ...m, total: vals.length, met: ok, pct: vals.length ? Math.round((ok / vals.length) * 100) : null };
+    }),
+    stageTat: TAT_PIPE.map((t) => {
+      const xs = timed.map((r) => r.by[t.stage]).filter((v) => v != null);
+      return { ...t, avg: avg(xs), samples: xs.length };
+    }),
+  };
 }

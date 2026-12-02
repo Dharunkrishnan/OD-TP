@@ -1,40 +1,32 @@
 // src/components/HandlerMyDay.jsx
-// Claims Handler dashboard → "My Day" tab: the work to act on today (Performance is the other tab).
-//   • Quick actions   – new intimation, NBNR to resolve, documents pending (search is in the header)
-//   • Due today & overdue – breached / at-risk / due-today claims with row quick actions (catalogue 160, 166)
-//   • Diary           – today's follow-ups, tick done; upcoming dates (catalogue 161)
-//   • Alerts & approvals – manager decisions on my requests, requests waiting, system alerts (20, 94, 181)
-// Counts come from the live open queue, so a claim closed in Claim 360 drops out at once.
+// Claims Handler dashboard → "My Day": only the work the handler acts on today (Performance is the other tab).
+//   Cards (each opens My Work Queue already filtered)
+//     Overdue              – stage TAT passed (catalogue 166, alert on breach)
+//     Due today            – breaches within 24 h (166, alert before breach)
+//     Returned to me       – sent back by the manager, approver, Finance or QC with a query (181, 116)
+//     Inspections pending  – the handler is the surveyor: claims waiting for inspection (38, 37)
+//   Act now              – most urgent claims with next action, status and TAT (160, 164)
+//   Today's diary        – call-backs, inspection visits, follow-ups; tick done (161, 158)
+//   Alerts and approvals – fraud flag (66), IRDAI timeline due (168), approval within my authority (114),
+//                          reserve variance (94), manager decisions on my requests (181)
+// Documents pending and NBNR are left out on purpose: they have their own pages in the side menu.
+// Every figure comes from the live open queue, so a claim closed in Claim 360 drops out at once.
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  FilePlus2,
-  Inbox,
-  FileStack,
-  AlertTriangle,
-  Clock,
-  CheckCircle2,
-  Pencil,
-  ChevronRight,
-  XCircle,
-  Hourglass,
-  ShieldAlert,
-  TrendingUp,
-  Info,
-} from "lucide-react";
+import { AlertTriangle, Clock, Undo2, ClipboardCheck, Eye, Pencil, ChevronRight, CheckCircle2 } from "lucide-react";
 import { openQueue } from "../data/claimLists";
-import { queueLink } from "../data/handlerDashboard";
+import { queueLink, INSPECTION_STAGES, IRDAI_STAGES } from "../data/handlerDashboard";
 import { DIARY, ALERTS } from "../data/odHandlerMock";
-import { claimSlug } from "../data/odClaimDetail";
-import { listHandlerRequests, managerDecisions, REQUEST_KIND } from "../data/handlerRequests";
-import { logWorkFor, pendingDocsFor, isoToday, NOTE_VISIBILITY, DATA_EVENT } from "../data/claimWork";
-import { QuickActionsMenu, QuickActionDialog } from "./QueueQuickActions";
+import { HANDLER_AUTHORITY } from "../data/odTeamMock";
+import { claimSlug, getClaimDetail } from "../data/odClaimDetail";
+import { managerDecisions } from "../data/handlerRequests";
+import { isoToday, reserveVariance, DATA_EVENT } from "../data/claimWork";
 
 const DIARY_KEY = "smartclaims-diary"; // shared with My Work Queue
-const CARD = "flex min-h-0 min-w-0 flex-col rounded-lg border border-slate-200 bg-white";
-const SLA_RANK = { breach: 0, risk: 1, ok: 2 };
-const DUE_LIMIT = 10;
+const PANEL = "min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white";
+const ACT_LIMIT = 8;
+const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
 
 const readDiary = () => {
   try {
@@ -50,13 +42,35 @@ const saveDiary = (list) => {
     /* storage unavailable */
   }
 };
-const fmtDate = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
 
-function Card({ title, right, children, className = "" }) {
+// urgency: breached → returned → due within 24 h → the rest; older first inside each group
+const urgency = (r) => (r.sla.status === "breach" ? 0 : r.status === "Returned" ? 1 : r.sla.status === "risk" || r.dueToday ? 2 : 3);
+
+const STATUS_TONE = {
+  "Not started": "bg-slate-100 text-slate-700",
+  "In progress": "bg-sky-50 text-sky-800",
+  Returned: "bg-rose-50 text-rose-800",
+  Resubmitted: "bg-violet-50 text-violet-800",
+};
+// TAT cell, same reading as My Work Queue: time left (minus = breached), state underneath
+function tatOf(sla) {
+  const m = /(\d+)\s*([dhm])/.exec(sla.label || "");
+  const value = m ? `${sla.status === "breach" ? "−" : ""}${m[1]}${m[2]}` : sla.label;
+  return {
+    value,
+    state: { breach: "Breached", risk: "At risk", ok: "On track" }[sla.status],
+    fg: { breach: "text-red-700", risk: "text-amber-700", ok: "text-emerald-700" }[sla.status],
+    bg: sla.status === "breach" ? "bg-red-50" : "",
+  };
+}
+
+function Panel({ id, title, right, children, className = "" }) {
   return (
-    <section className={`${CARD} ${className}`}>
-      <header className="flex min-h-[42px] flex-none items-center justify-between gap-2 border-b border-slate-100 px-4 py-1.5">
-        <h2 className="truncate text-[13.5px] font-semibold text-slate-900">{title}</h2>
+    <section aria-labelledby={id} className={`${PANEL} ${className}`}>
+      <header className="flex min-h-[46px] items-center justify-between gap-2 border-b border-slate-200 px-4 py-2">
+        <h2 id={id} className="text-[15px] font-semibold text-[#0B1F3A]">
+          {title}
+        </h2>
         {right}
       </header>
       {children}
@@ -64,34 +78,33 @@ function Card({ title, right, children, className = "" }) {
   );
 }
 
-function SlaChip({ sla }) {
-  const map = {
-    breach: { cls: "bg-red-50 text-red-800 ring-red-200", Icon: AlertTriangle },
-    risk: { cls: "bg-amber-50 text-amber-900 ring-amber-200", Icon: Clock },
-    ok: { cls: "bg-emerald-50 text-emerald-800 ring-emerald-200", Icon: CheckCircle2 },
-  };
-  const { cls, Icon } = map[sla.status];
-  return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 text-[12px] font-semibold leading-[18px] ring-1 ring-inset ${cls}`}>
-      <Icon className="h-3 w-3" aria-hidden="true" />
-      {sla.label}
-    </span>
+function StatCard({ label, value, sub, Icon, iconCls, valueCls = "text-slate-900", onClick }) {
+  const body = (
+    <>
+      <span className={`grid h-[42px] w-[42px] flex-none place-items-center rounded-full ${iconCls}`}>
+        <Icon className="h-5 w-5" aria-hidden="true" />
+      </span>
+      <span className="min-w-0 text-left">
+        <span className="block text-[12.5px] font-semibold text-slate-700">{label}</span>
+        <span className={`block text-[28px] font-bold leading-tight tabular-nums ${valueCls}`}>{value}</span>
+        <span className="block truncate text-[12px] text-slate-600">{sub}</span>
+      </span>
+    </>
+  );
+  const cls = "flex min-w-0 items-center gap-3.5 rounded-xl border border-slate-200 bg-white px-4 py-3.5";
+  return onClick ? (
+    <button type="button" onClick={onClick} className={`${cls} transition hover:border-teal-600/50 hover:shadow-sm`}>
+      {body}
+    </button>
+  ) : (
+    <div className={cls}>{body}</div>
   );
 }
 
-const STRIPE = { breach: "border-l-red-600", risk: "border-l-amber-500", ok: "border-l-transparent" };
-const ALERT_ICON = {
-  critical: { Icon: ShieldAlert, cls: "bg-red-50 text-red-700" },
-  warning: { Icon: TrendingUp, cls: "bg-amber-50 text-amber-800" },
-  info: { Icon: Info, cls: "bg-sky-50 text-sky-800" },
-};
-
 export default function HandlerMyDay() {
   const navigate = useNavigate();
-  const [tick, setTick] = useState(0); // re-read live data after an action
+  const [tick, setTick] = useState(0);
   const [diary, setDiary] = useState(readDiary);
-  const [quick, setQuick] = useState(null); // { kind, row, pendingDocs }
-  const [toast, setToast] = useState("");
   const [todayIso] = useState(isoToday);
 
   useEffect(() => {
@@ -107,281 +120,202 @@ export default function HandlerMyDay() {
     };
   }, []);
 
-  // live lists (tick forces a re-read after actions on this page)
   void tick;
   const open = openQueue();
   const openNos = new Set(open.map((r) => r.claimNo));
-  const dueRows = open
-    .filter((r) => r.sla.status !== "ok" || r.dueToday)
-    .sort((a, b) => SLA_RANK[a.sla.status] - SLA_RANK[b.sla.status] || b.ageDays - a.ageDays);
-  const overdue = dueRows.filter((r) => r.sla.status === "breach").length;
-  const nbnr = open.filter((r) => r.stage === "NBNR").length;
-  const docs = open.filter((r) => r.stage === "Documents pending").length;
-  const waiting = listHandlerRequests();
-  const decisions = managerDecisions().slice(0, 4);
-  const alerts = ALERTS.filter((a) => openNos.has(a.text.split(" ")[0]));
+  const overdue = open.filter((r) => r.sla.status === "breach").length;
+  const dueToday = open.filter((r) => r.sla.status !== "breach" && (r.sla.status === "risk" || r.dueToday)).length;
+  const returned = open.filter((r) => r.status === "Returned").length;
+  // the handler's own inspections – theft / SIU and IPS-surveyor claims are not the handler's visit
+  const mine = (r) => !/siu|investigator|ips|surveyor/i.test(r.pendingWith || "");
+  const toSchedule = open.filter((r) => r.stage === INSPECTION_STAGES[0] && mine(r)).length;
+  const booked = open.filter((r) => r.stage === INSPECTION_STAGES[1] && mine(r)).length;
+  const needToday = overdue + dueToday;
+
+  const act = [...open].filter((r) => urgency(r) < 3).sort((a, b) => urgency(a) - urgency(b) || b.ageDays - a.ageDays);
+
+  // ---- alerts and approvals (only those that apply today) ----
+  const alerts = [];
+  open
+    .filter((r) => r.flags.includes("Fraud flag"))
+    .slice(0, 1)
+    .forEach((r) => {
+      const a = ALERTS.find((x) => x.title === "Fraud red flag" && x.text.startsWith(r.claimNo));
+      alerts.push({ key: `f${r.claimNo}`, mark: "!", tone: "bg-red-100 text-red-700", title: "Fraud red flag", text: a ? a.text.replace(`${r.claimNo} – `, `${r.claimNo.slice(-6)} – `) : `${r.claimNo.slice(-6)} – review before any payment`, cta: "Review", no: r.claimNo, edit: true });
+    });
+  open
+    .filter((r) => r.sla.status === "risk" && !alerts.some((a) => a.no === r.claimNo) && (IRDAI_STAGES.report.includes(r.stage) || IRDAI_STAGES.decision.includes(r.stage)))
+    .slice(0, 1)
+    .forEach((r) => {
+      const report = IRDAI_STAGES.report.includes(r.stage);
+      alerts.push({ key: `i${r.claimNo}`, mark: "I", tone: "bg-amber-100 text-amber-800", title: `IRDAI – ${report ? "survey report" : "claim decision"} due`, text: `${r.claimNo.slice(-6)} – ${r.sla.label}`, cta: "Open", no: r.claimNo, edit: true });
+    });
+  open
+    .filter((r) => r.stage === "Assessment" && /me \(handler\)/i.test(r.pendingWith) && r.reserve <= HANDLER_AUTHORITY && r.status !== "Returned" && !r.flags.includes("Fraud flag"))
+    .slice(0, 1)
+    .forEach((r) => alerts.push({ key: `a${r.claimNo}`, mark: "₹", tone: "bg-teal-100 text-teal-800", title: `Within my authority – ${inr(r.reserve)}`, text: `${r.claimNo.slice(-6)} – assessment done, ready to decide`, cta: "Approve", no: r.claimNo, edit: true }));
+  for (const r of open) {
+    if (alerts.filter((x) => x.mark === "≠").length >= 1) break;
+    if (!["Survey pending", "Assessment"].includes(r.stage) || alerts.some((a) => a.no === r.claimNo)) continue;
+    const c = getClaimDetail(r.claimNo);
+    const v = c && reserveVariance(c.reserve, c.survey);
+    if (v?.alert) alerts.push({ key: `v${r.claimNo}`, mark: "≠", tone: "bg-sky-100 text-sky-800", title: `Reserve variance ${v.over ? "−" : "+"}${v.pct}%`, text: `${r.claimNo.slice(-6)} – ${v.basisLabel} ${inr(v.basis)} vs reserve ${inr(c.reserve)}`, cta: "Revise", no: r.claimNo, edit: true });
+  }
+  // one alert of each kind (the queue holds the rest); manager decisions on my requests after them
+  managerDecisions()
+    .filter((d) => openNos.has(d.claimNo))
+    .slice(0, 2)
+    .forEach((d, i) => alerts.push({ key: `d${i}`, mark: d.approved ? "✓" : "×", tone: d.approved ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800", title: d.title, text: `${d.claimNo.slice(-6)} · ${d.time}`, cta: "Open", no: d.claimNo }));
 
   const todayList = diary
     .map((d, i) => ({ ...d, i }))
     .filter((d) => !d.date || d.date <= todayIso)
     .sort((a, b) => a.time.localeCompare(b.time));
-  const upcoming = diary
-    .filter((d) => d.date && d.date > todayIso && !d.done)
-    .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
   const diaryLeft = todayList.filter((d) => !d.done).length;
-
-  function flash(text) {
-    setToast(text);
-    window.clearTimeout(flash.t);
-    flash.t = window.setTimeout(() => setToast(""), 2600);
-  }
+  const isInspection = (t) => /inspection|surveyor visit|re-inspection/i.test(t);
   function toggleDiary(i) {
     const next = diary.map((x, j) => (j === i ? { ...x, done: !x.done } : x));
     setDiary(next);
     saveDiary(next);
   }
   const openClaim = (no, edit) => navigate(`/od/claims/${claimSlug(no)}${edit ? "?view=work&mode=edit" : ""}`);
-
-  // Row quick actions – same behaviour as My Work Queue
-  function doQuick({ docs: picked, time, date, text, vis, outcome }) {
-    const { kind, row } = quick;
-    if (kind === "remind") {
-      logWorkFor(row.claimNo, "Document reminder sent", `${picked.join(", ")} · SMS + email to insured`, (w) => ({
-        ...w,
-        docs: Object.fromEntries([
-          ...Object.entries(w.docs),
-          ...picked.map((n) => {
-            const d = quick.pendingDocs.find((x) => x.name === n);
-            return [n, { ...w.docs[n], status: d.status, requestedOn: d.requestedOn || isoToday(), reminders: (d.reminders || 0) + 1 }];
-          }),
-        ]),
-      }));
-      flash(`Reminder sent for ${picked.length} document(s) · ${row.claimNo}`);
-    } else if (kind === "diary") {
-      const next = [...diary, { date, time, claimNo: row.claimNo, text, done: false }].sort((a, b) => a.time.localeCompare(b.time));
-      setDiary(next);
-      saveDiary(next);
-      logWorkFor(row.claimNo, "Follow-up set", `${text} · ${date} ${time}`);
-      flash(date === todayIso ? `Added to today's diary at ${time}` : `Follow-up set for ${fmtDate(date)} at ${time}`);
-    } else if (kind === "note") {
-      const v = NOTE_VISIBILITY.find((x) => x.key === vis);
-      logWorkFor(row.claimNo, "Note added", text, undefined, { visibility: v.label });
-      flash(`Note added to ${row.claimNo}`);
-    } else {
-      logWorkFor(row.claimNo, "Call logged", `${outcome}${text ? ` – ${text}` : ""}`);
-      flash(`Call logged on ${row.claimNo}`);
-    }
-    setQuick(null);
-    setTick((t) => t + 1);
-  }
-
-  const TILES = [
-    { key: "new", label: "New claim intimation", sub: "Register a Motor OD claim", icon: FilePlus2, primary: true, onClick: () => navigate("/od/intimation") },
-    { key: "nbnr", label: "NBNR to resolve", sub: "Notified, not registered", icon: Inbox, count: nbnr, onClick: () => navigate(queueLink({}, { stage: "NBNR" })) },
-    { key: "docs", label: "Documents pending", sub: "Claims waiting on documents", icon: FileStack, count: docs, onClick: () => navigate(queueLink({}, { stage: "Documents pending" })) },
-  ];
+  const today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      {/* ---------------- Quick actions ---------------- */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {TILES.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={t.onClick}
-            className={`group flex min-w-0 items-center gap-3 rounded-lg border px-4 py-2.5 text-left transition ${
-              t.primary ? "border-teal-700 bg-teal-700 text-white hover:bg-teal-800" : "border-slate-200 bg-white hover:border-teal-600 hover:bg-slate-50"
-            }`}
-          >
-            <span className={`grid h-8 w-8 flex-none place-items-center rounded-lg ${t.primary ? "bg-white/15" : "bg-teal-50 text-teal-700"}`}>
-              <t.icon className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className={`block truncate text-[13.5px] font-semibold ${t.primary ? "text-white" : "text-[#0B1F3A]"}`}>{t.label}</span>
-              <span className={`block truncate text-[12px] ${t.primary ? "text-teal-50" : "text-slate-500"}`}>{t.sub}</span>
-            </span>
-            {t.count != null && (
-              <span className="flex-none rounded-full bg-slate-100 px-2 text-[13px] font-bold leading-6 tabular-nums text-slate-800">{t.count}</span>
-            )}
-            <ChevronRight className={`h-4 w-4 flex-none ${t.primary ? "text-teal-100" : "text-slate-500 group-hover:text-teal-700"}`} aria-hidden="true" />
-          </button>
-        ))}
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="px-1">
+        <h1 className="text-[22px] font-bold leading-tight text-[#0B1F3A]">My Day</h1>
+        <p className="text-[13px] text-slate-600">
+          {today} · {needToday ? `${needToday} claims need action today` : "Nothing due today"}
+        </p>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-3">
-        {/* ---------------- Due today & overdue ---------------- */}
-        <Card
-          title="Due today & overdue"
-          className="lg:col-span-2"
-          right={
-            <span className="flex items-center gap-1.5 text-[12px]">
-              <button type="button" disabled={!overdue} onClick={() => navigate(queueLink({}, { sla: "breach" }))} className="rounded bg-red-50 px-1.5 font-semibold leading-6 text-red-800 hover:ring-1 hover:ring-inset hover:ring-red-300 disabled:hover:ring-0">
-                {overdue} overdue
-              </button>
-              <button type="button" disabled={dueRows.length === overdue} onClick={() => navigate(queueLink({}, { due: "due" }))} className="rounded bg-amber-50 px-1.5 font-semibold leading-6 text-amber-900 hover:ring-1 hover:ring-inset hover:ring-amber-300 disabled:hover:ring-0">
-                {dueRows.length - overdue} due today
-              </button>
-            </span>
-          }
-        >
-          {dueRows.length === 0 ? (
-            <p className="flex flex-1 items-center justify-center gap-2 p-6 text-[13px] text-emerald-700">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> No claims due today or overdue.
+      {/* ---------------- Today's priorities ---------------- */}
+      <section aria-label="Today's priorities" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Overdue" value={overdue} sub="SLA breached – act first" Icon={AlertTriangle} iconCls="bg-red-100 text-red-700" valueCls="text-red-700" onClick={overdue ? () => navigate(queueLink({}, { sla: "breach" })) : undefined} />
+        <StatCard label="Due today" value={dueToday} sub="Breaches within 24 h" Icon={Clock} iconCls="bg-amber-100 text-amber-700" valueCls="text-amber-700" onClick={dueToday ? () => navigate(queueLink({}, { due: "due" })) : undefined} />
+        <StatCard label="Returned to me" value={returned} sub="Query from reviewer – resubmit" Icon={Undo2} iconCls="bg-rose-100 text-rose-700" onClick={returned ? () => navigate(queueLink({}, { status: "Returned" })) : undefined} />
+        <StatCard
+          label="Inspections pending"
+          value={toSchedule + booked}
+          sub={`${booked} booked · ${toSchedule} to schedule`}
+          Icon={ClipboardCheck}
+          iconCls="bg-teal-100 text-teal-700"
+          onClick={toSchedule + booked ? () => navigate(queueLink({}, { insp: "1" })) : undefined}
+        />
+      </section>
+
+      <div className="grid min-h-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.75fr)_minmax(320px,1fr)]">
+        {/* ---------------- Act now ---------------- */}
+        <Panel id="act-now" title="Act now" right={<span className="text-[12px] text-slate-600">Most urgent first</span>}>
+          {act.length === 0 ? (
+            <p className="flex items-center justify-center gap-2 p-8 text-[13px] text-emerald-700">
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Nothing urgent – all claims are on track.
             </p>
           ) : (
-            <table className="w-full table-fixed text-left">
-              <thead>
-                <tr className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  <th className="w-[200px] py-1.5 pl-3 font-semibold">Claim</th>
-                  <th className="py-1.5 font-semibold">Next action</th>
-                  <th className="w-[130px] py-1.5 font-semibold">Stage</th>
-                  <th className="w-[112px] py-1.5 font-semibold">SLA</th>
-                  <th className="w-[76px] py-1.5 pr-3 text-right font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {dueRows.slice(0, DUE_LIMIT).map((r) => (
-                  <tr
-                    key={r.claimNo}
-                    // a click anywhere on the row opens the claim in Claim 360 (view); buttons keep their own action
-                    onClick={(e) => !e.target.closest("button, a") && !window.getSelection()?.toString() && openClaim(r.claimNo)}
-                    className="cursor-pointer border-t border-slate-100 align-middle hover:bg-slate-50/70"
-                  >
-                    <td className={`border-l-[3px] py-1.5 pl-2.5 ${STRIPE[r.sla.status]}`}>
-                      <button type="button" onClick={() => openClaim(r.claimNo)} className="block font-mono text-[12.5px] font-semibold text-teal-700 hover:underline">
-                        {r.claimNo}
-                      </button>
-                      <span className="block truncate text-[12px] text-slate-500">
-                        {r.regNo} · {r.insured}
-                      </span>
-                    </td>
-                    <td className="truncate pr-2 text-[12.5px] text-slate-800" title={r.nextAction}>
-                      {r.nextAction}
-                    </td>
-                    <td className="truncate pr-2 text-[12.5px] text-slate-600">{r.stage}</td>
-                    <td>
-                      <SlaChip sla={r.sla} />
-                    </td>
-                    <td className="pr-3">
-                      <span className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openClaim(r.claimNo, true)}
-                          aria-label={`Work on ${r.claimNo}`}
-                          title="Work on this claim"
-                          className="grid h-7 w-7 place-items-center rounded-md text-slate-600 hover:bg-teal-50 hover:text-teal-700"
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                        <QuickActionsMenu row={r} pendingCount={pendingDocsFor(r.claimNo).length} onPick={(kind) => setQuick({ kind, row: r, pendingDocs: pendingDocsFor(r.claimNo) })} />
-                      </span>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] table-fixed border-collapse text-left text-[13px]">
+                <thead>
+                  <tr className="bg-slate-50 text-[11.5px] font-semibold uppercase tracking-wide text-slate-600">
+                    <th scope="col" className="w-[26%] py-2 pl-4 font-semibold">Claim</th>
+                    <th scope="col" className="py-2 pr-2 font-semibold">Next action</th>
+                    <th scope="col" className="w-[17%] py-2 pr-2 font-semibold">Stage</th>
+                    <th scope="col" className="w-[13%] py-2 pr-2 font-semibold">Status</th>
+                    <th scope="col" className="w-[10%] py-2 pr-2 font-semibold">TAT / SLA</th>
+                    <th scope="col" className="w-[88px] py-2 pr-4 text-right font-semibold">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {act.slice(0, ACT_LIMIT).map((r) => {
+                    const t = tatOf(r.sla);
+                    return (
+                      <tr key={r.claimNo} className="border-t border-slate-100 align-middle">
+                        <td className="py-2 pl-4 pr-2">
+                          <span className="block font-mono text-[12.5px] font-semibold text-teal-800">{r.claimNo}</span>
+                          <span className="block truncate text-[12px] text-slate-600">
+                            {r.regNo} · {r.insured}
+                          </span>
+                        </td>
+                        <td className="truncate pr-2 text-slate-800" title={r.nextAction}>
+                          {r.nextAction}
+                        </td>
+                        <td className="truncate pr-2 text-slate-700">{r.stage}</td>
+                        <td className="pr-2">
+                          <span className={`inline-block whitespace-nowrap rounded-md px-2 text-[12px] font-semibold leading-5 ${STATUS_TONE[r.status] || STATUS_TONE["In progress"]}`} title={r.status === "Returned" ? `Returned by ${r.statusBy}: ${r.statusNote}` : undefined}>
+                            {r.status}
+                          </span>
+                        </td>
+                        <td className={`py-2 pr-2 ${t.bg}`} title={r.sla.label}>
+                          <span className={`block text-[13.5px] font-bold tabular-nums ${t.fg}`}>{t.value}</span>
+                          <span className="block text-[11.5px] text-slate-600">{t.state}</span>
+                        </td>
+                        <td className="pr-4">
+                          <span className="flex items-center justify-end gap-1">
+                            <button type="button" onClick={() => openClaim(r.claimNo)} aria-label={`View ${r.claimNo}`} title="View claim" className="grid h-8 w-8 place-items-center rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                              <Eye className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button type="button" onClick={() => openClaim(r.claimNo, true)} aria-label={`Work on ${r.claimNo}`} title="Work on claim" className="grid h-8 w-8 place-items-center rounded-md text-slate-600 hover:bg-teal-50 hover:text-teal-800">
+                              <Pencil className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
-          {dueRows.length > DUE_LIMIT && (
-            <button
-              type="button"
-              onClick={() => navigate(queueLink({}, { due: "all" }))}
-              className="mt-auto flex items-center justify-center gap-1 border-t border-slate-100 py-2 text-[12.5px] font-semibold text-teal-700 hover:bg-teal-50/50"
-            >
-              View all {dueRows.length} in My Work Queue <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          )}
-        </Card>
+          <button type="button" onClick={() => navigate("/od/worklist")} className="flex w-full items-center justify-center gap-1 border-t border-slate-200 py-2.5 text-[13px] font-semibold text-teal-700 hover:bg-teal-50/50">
+            View all {open.length} in My Work Queue <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </Panel>
 
-        <div className="flex min-h-0 flex-col gap-3">
-          {/* ---------------- Diary ---------------- */}
-          <Card title="Today's diary" right={<span className="text-[12px] text-slate-500">{diaryLeft} left</span>}>
-            <ul className="flex flex-col px-3 py-1">
+        <div className="flex min-w-0 flex-col gap-4">
+          {/* ---------------- Today's diary ---------------- */}
+          <Panel id="diary" title="Today's diary" right={<span className="rounded-full bg-teal-100 px-2.5 text-[12px] font-semibold leading-5 text-teal-800">{diaryLeft} left</span>}>
+            <ul className="px-4 py-1">
               {todayList.map((d) => (
-                <li key={`${d.i}-${d.time}`} className="flex items-start gap-2 border-b border-slate-100 py-1.5 last:border-0">
-                  <input
-                    type="checkbox"
-                    checked={!!d.done}
-                    onChange={() => toggleDiary(d.i)}
-                    aria-label={`Mark "${d.text}" ${d.done ? "not done" : "done"}`}
-                    className="mt-0.5 h-4 w-4 flex-none accent-teal-700"
-                  />
-                  <span className="w-11 flex-none text-[12px] font-semibold tabular-nums text-slate-600">{d.time}</span>
-                  <span className={`min-w-0 flex-1 text-[12.5px] leading-snug ${d.done ? "text-slate-500 line-through" : "text-slate-800"}`}>
-                    {d.text}
-                    <button type="button" onClick={() => openClaim(d.claimNo)} className="block font-mono text-[12px] text-teal-700 hover:underline">
+                <li key={`${d.i}-${d.time}`} className="flex items-start gap-2.5 border-b border-slate-100 py-2 last:border-0">
+                  <input type="checkbox" checked={!!d.done} onChange={() => toggleDiary(d.i)} aria-label={`Mark ${d.time} ${d.text} ${d.done ? "not done" : "done"}`} className="mt-0.5 h-4 w-4 flex-none accent-teal-700" />
+                  <span className="w-11 flex-none text-[13px] font-semibold tabular-nums text-slate-900">{d.time}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`block text-[13px] leading-snug ${d.done ? "text-slate-500 line-through" : "text-slate-900"}`}>{d.text}</span>
+                    <button type="button" onClick={() => openClaim(d.claimNo)} className="font-mono text-[11.5px] text-teal-700 hover:underline">
                       {d.claimNo}
                     </button>
                   </span>
+                  {isInspection(d.text) && <span className="flex-none rounded-md bg-sky-50 px-1.5 text-[11.5px] font-semibold leading-5 text-sky-800">Inspection</span>}
                 </li>
               ))}
-              {todayList.length === 0 && <li className="py-2 text-[12.5px] text-slate-500">No follow-ups today.</li>}
+              {todayList.length === 0 && <li className="py-3 text-[13px] text-slate-600">No follow-ups today.</li>}
             </ul>
-            {upcoming.length > 0 && (
-              <p className="border-t border-slate-100 px-3 py-1.5 text-[12px] text-slate-500">
-                Upcoming: <span className="font-semibold text-slate-700">{upcoming.length}</span> · next {fmtDate(upcoming[0].date)} {upcoming[0].time} – {upcoming[0].text}
-              </p>
-            )}
-          </Card>
+          </Panel>
 
-          {/* ---------------- Alerts & approvals ---------------- */}
-          <Card title="Alerts & approvals" className="flex-1" right={<span className="text-[12px] text-slate-500">{decisions.length + waiting.length + alerts.length}</span>}>
-            <ul className="flex flex-col px-3 py-1">
-              {decisions.map((d, i) => (
-                <li key={`d${i}`} className="flex items-start gap-2 border-b border-slate-100 py-1.5">
-                  <span className={`grid h-6 w-6 flex-none place-items-center rounded-md ${d.approved ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
-                    {d.approved ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> : <XCircle className="h-3.5 w-3.5" aria-hidden="true" />}
+          {/* ---------------- Alerts and approvals ---------------- */}
+          <Panel id="alerts" title="Alerts and approvals" right={<span className="text-[12px] text-slate-600">Act on these</span>}>
+            <ul className="px-4 py-1">
+              {alerts.map((a) => (
+                <li key={a.key} className="flex items-start gap-2.5 border-b border-slate-100 py-2 last:border-0">
+                  <span className={`grid h-7 w-7 flex-none place-items-center rounded-full text-[13px] font-bold ${a.tone}`} aria-hidden="true">
+                    {a.mark}
                   </span>
-                  <button type="button" onClick={() => openClaim(d.claimNo)} className="min-w-0 flex-1 text-left">
-                    <span className="block text-[12.5px] font-semibold text-slate-800">{d.title}</span>
-                    <span className="block truncate text-[12px] text-slate-500">
-                      {d.claimNo} · {d.time}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-semibold text-slate-900">{a.title}</span>
+                    <span className="block truncate text-[12px] text-slate-600" title={a.text}>
+                      {a.text}
                     </span>
+                  </span>
+                  <button type="button" onClick={() => openClaim(a.no, a.edit)} aria-label={`${a.cta} – ${a.no}`} className="flex-none whitespace-nowrap rounded-lg border border-slate-300 px-2.5 py-1 text-[12px] font-semibold text-slate-900 hover:border-teal-600 hover:text-teal-800">
+                    {a.cta}
                   </button>
                 </li>
               ))}
-              {waiting.map((w) => (
-                <li key={w.id} className="flex items-start gap-2 border-b border-slate-100 py-1.5">
-                  <span className="grid h-6 w-6 flex-none place-items-center rounded-md bg-slate-100 text-slate-600">
-                    <Hourglass className="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                  <button type="button" onClick={() => openClaim(w.claimNo)} className="min-w-0 flex-1 text-left">
-                    <span className="block text-[12.5px] font-semibold text-slate-800">{REQUEST_KIND[w.kind].label} – waiting for manager</span>
-                    <span className="block truncate text-[12px] text-slate-500">{w.claimNo}</span>
-                  </button>
-                </li>
-              ))}
-              {alerts.map((a, i) => {
-                const s = ALERT_ICON[a.severity];
-                const no = a.text.split(" ")[0];
-                return (
-                  <li key={`a${i}`} className="flex items-start gap-2 border-b border-slate-100 py-1.5 last:border-0">
-                    <span className={`grid h-6 w-6 flex-none place-items-center rounded-md ${s.cls}`}>
-                      <s.Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    </span>
-                    <button type="button" onClick={() => openClaim(no)} className="min-w-0 flex-1 text-left">
-                      <span className="flex items-center justify-between gap-2 text-[12.5px] font-semibold text-slate-800">
-                        {a.title}
-                        <span className="flex-none text-[12px] font-normal text-slate-500">{a.time}</span>
-                      </span>
-                      <span className="block truncate text-[12px] text-slate-500" title={a.text}>
-                        {a.text}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
+              {alerts.length === 0 && <li className="py-3 text-[13px] text-slate-600">No alerts – nothing waiting on you.</li>}
             </ul>
-          </Card>
+          </Panel>
         </div>
       </div>
-
-      {quick && <QuickActionDialog kind={quick.kind} row={quick.row} pendingDocs={quick.pendingDocs} onCancel={() => setQuick(null)} onDone={doQuick} />}
-      {toast && (
-        <div role="status" className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-[#0B1F3A] px-4 py-2 text-[13px] text-white shadow-lg">
-          {toast}
-        </div>
-      )}
     </div>
   );
 }
