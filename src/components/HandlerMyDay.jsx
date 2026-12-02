@@ -130,7 +130,6 @@ export default function HandlerMyDay() {
   const mine = (r) => !/siu|investigator|ips|surveyor/i.test(r.pendingWith || "");
   const toSchedule = open.filter((r) => r.stage === INSPECTION_STAGES[0] && mine(r)).length;
   const booked = open.filter((r) => r.stage === INSPECTION_STAGES[1] && mine(r)).length;
-  const needToday = overdue + dueToday;
 
   const act = [...open].filter((r) => urgency(r) < 3).sort((a, b) => urgency(a) - urgency(b) || b.ageDays - a.ageDays);
 
@@ -183,12 +182,8 @@ export default function HandlerMyDay() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="px-1">
-        <h1 className="text-[18px] font-bold leading-tight text-[#0B1F3A]">My Day</h1>
-        <p className="text-[12.5px] text-slate-600">
-          {today} · {needToday ? `${needToday} claims need action today` : "Nothing due today"}
-        </p>
-      </div>
+      {/* page title kept for screen readers only – the header tab already says "My Day" */}
+      <h1 className="sr-only">My Day – {today}</h1>
 
       {/* ---------------- Today's priorities ---------------- */}
       <section aria-label="Today's priorities" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
