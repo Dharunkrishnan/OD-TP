@@ -1,9 +1,10 @@
 // src/components/HandlerRequestDetail.jsx
 // Claims Manager – one request from a Claims Handler (Approvals → "From handlers"):
 // repudiation (131), reopen (134) or reserve increase above ₹1 L (19). Approve or Reject; rejecting needs remarks.
+// Same layout as an approval: header · figures strip · two columns · decision bar.
 
 import { useState } from "react";
-import { ExternalLink, CheckCircle2, XCircle } from "lucide-react";
+import { ArrowLeft, Eye, CheckCircle2, XCircle, MessageSquareText } from "lucide-react";
 import { REQUEST_KIND } from "../data/handlerRequests";
 
 const inr = (n) => (n == null ? "–" : "₹" + Number(n).toLocaleString("en-IN"));
@@ -28,100 +29,140 @@ export function RequestListItem({ r, on, onClick }) {
         <span className="font-mono text-[12px] font-semibold text-teal-800">{r.claimNo}</span>
         <span className="text-[12.5px] font-semibold tabular-nums text-slate-900">{r.kind === "RESERVE" ? inr(r.to) : inr(r.reserve)}</span>
       </span>
-      <span className="block truncate text-[12px] text-slate-600">
-        {r.insured} · {r.vehicle} · {r.handler.split(" ")[0]}
-      </span>
-      <span className="mt-0.5 flex flex-wrap items-center gap-1">
-        <span className={`inline-flex items-center rounded px-1.5 text-[11px] font-semibold leading-[18px] ring-1 ring-inset ${k.tone}`}>{k.label}</span>
-        <span className="text-[12px] text-slate-500">sent {fmt(r.raisedOn)}</span>
+      <span className="flex items-center justify-between gap-2 text-[12px]">
+        <span className="min-w-0 truncate text-slate-600">
+          {r.insured} · {r.handler.split(" ")[0]}
+        </span>
+        <span className="flex-none font-semibold text-slate-700">{k.label}</span>
       </span>
     </button>
   );
 }
 
-export default function HandlerRequestDetail({ r, onDecide, onOpenClaim }) {
+function Section({ title, right, children }) {
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white">
+      <div className="flex h-8 items-center justify-between gap-2 border-b border-slate-100 px-3">
+        <h3 className="text-[12.5px] font-semibold text-[#0B1F3A]">{title}</h3>
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export default function HandlerRequestDetail({ r, onBack, onDecide, onOpenClaim }) {
   const [remarks, setRemarks] = useState("");
   const [tried, setTried] = useState(false);
   const k = REQUEST_KIND[r.kind];
   const rejectBad = remarks.trim().length < 10;
+  const reserveUp = r.kind === "RESERVE";
 
-  const facts = [
-    ["Request", k.label],
-    ["Handler", r.handler],
-    ["Sent on", fmt(r.raisedOn)],
-    ["Loss type", r.lossType],
-    r.kind === "RESERVE" ? ["Reserve", `${inr(r.reserve)} → ${inr(r.to)} (+${inr(r.to - r.reserve)})`] : ["Current reserve", inr(r.reserve)],
-    ["Garage estimate", inr(r.estimate)],
-    ["Assessed loss", r.assessed == null ? "Not assessed yet" : inr(r.assessed)],
-    r.kind === "REOPEN" && ["Closed as", r.closedAs],
-  ].filter(Boolean);
+  // one strip of figures, same as the approval figures
+  const figs = [
+    reserveUp
+      ? { label: "Requested reserve", value: inr(r.to), sub: `+${inr(r.to - r.reserve)} on current`, tone: "text-[#0B1F3A]" }
+      : { label: "Current reserve", value: inr(r.reserve), sub: r.kind === "REPUDIATION" ? "Released if approved" : "Re-created if approved", tone: "text-[#0B1F3A]" },
+    reserveUp ? { label: "Current reserve", value: inr(r.reserve), sub: "Before the request" } : { label: r.kind === "REOPEN" ? "Closed as" : "Loss type", value: r.kind === "REOPEN" ? r.closedAs : r.lossType, sub: r.kind === "REOPEN" ? r.lossType : "" },
+    { label: "Garage estimate", value: inr(r.estimate), sub: "From the repairer" },
+    { label: "Assessed loss", value: r.assessed == null ? "Not assessed" : inr(r.assessed), sub: r.assessed == null ? "Survey not done yet" : "Surveyor's assessment" },
+  ];
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col rounded-lg border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
-        <div className="min-w-0">
-          <p className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[14px] font-semibold text-[#0B1F3A]">{r.claimNo}</span>
-            <span className={`inline-flex items-center rounded px-1.5 text-[12px] font-semibold leading-5 ring-1 ring-inset ${k.tone}`}>{k.label}</span>
-          </p>
-          <p className="text-[12px] text-slate-500">
-            {r.insured} · {r.regNo} · {r.vehicle}
-          </p>
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-slate-200 bg-slate-50">
+      {/* Header */}
+      <div className="rounded-t-lg border-b border-slate-200 bg-white px-4 py-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {onBack && (
+            <>
+              <button type="button" onClick={onBack} className="-ml-1 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[12px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900" title="Back to Approvals">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Approvals
+              </button>
+              <span className="h-4 w-px bg-slate-200" aria-hidden="true" />
+            </>
+          )}
+          <h2 className="font-mono text-[14px] font-semibold text-[#0B1F3A]">{r.claimNo}</h2>
+          <span className={`inline-flex items-center rounded px-1.5 py-px text-[11px] font-semibold ring-1 ring-inset ${k.tone}`}>{k.label} request</span>
+          <button type="button" onClick={onOpenClaim} className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-semibold text-teal-800 hover:bg-teal-50" title="Open the full claim (Claim 360)">
+            <Eye className="h-3.5 w-3.5" aria-hidden="true" /> Open claim
+          </button>
         </div>
-        <button type="button" onClick={onOpenClaim} className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50">
-          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open claim
-        </button>
+        <p className="truncate text-[12px] text-slate-600">
+          {r.insured} · {r.vehicle} · <span className="font-mono">{r.regNo}</span> · {r.handler} · sent {fmt(r.raisedOn)}
+        </p>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[12.5px] sm:grid-cols-4">
-          {facts.map(([t, v]) => (
-            <div key={t}>
-              <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{t}</dt>
-              <dd className="text-slate-800">{v}</dd>
+      {/* Figures */}
+      <dl className="grid grid-cols-2 divide-slate-200 border-b border-slate-200 bg-white sm:grid-cols-4 sm:divide-x">
+        {figs.map((f) => (
+          <div key={f.label} className="min-w-0 px-4 py-1.5">
+            <dt className="truncate text-[11.5px] font-medium text-slate-500">{f.label}</dt>
+            <dd className={`truncate text-[15px] font-semibold leading-tight tabular-nums ${f.tone || "text-slate-900"}`}>{f.value}</dd>
+            <dd className="truncate text-[11.5px] text-slate-500">{f.sub || " "}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {/* Body */}
+      <div className="grid min-h-0 flex-1 gap-2 overflow-y-auto p-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
+        <div className="min-w-0 space-y-2">
+          <Section title="Handler's reason">
+            <div className="px-3 py-2">
+              <p className="text-[13px] font-semibold text-slate-900">{r.reason}</p>
+              {r.remarks && <p className="mt-0.5 text-[12.5px] leading-relaxed text-slate-700">{r.remarks}</p>}
             </div>
-          ))}
-        </dl>
-        <div className="rounded-lg bg-slate-50 px-3 py-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Handler's reason</p>
-          <p className="text-[13px] font-semibold text-slate-800">{r.reason}</p>
-          {r.remarks && <p className="text-[12.5px] text-slate-700">“{r.remarks}”</p>}
+          </Section>
+          <Section title="Remarks to the handler" right={<span className="text-[12px] text-slate-500">Required to reject</span>}>
+            <div className="px-3 py-2">
+              <textarea
+                rows={3}
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                aria-label="Remarks to the handler"
+                aria-invalid={tried && rejectBad}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20"
+              />
+              {tried && rejectBad && <span className="mt-1 block text-[12px] text-red-700">Tell the handler why (at least 10 characters).</span>}
+            </div>
+          </Section>
         </div>
-        <div className="grid gap-2 text-[12px] sm:grid-cols-2">
-          <p className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-emerald-900">
-            <b className="font-semibold">If you approve:</b> {WHAT_HAPPENS[r.kind][0]}
-          </p>
-          <p className="rounded-lg border border-slate-200 px-3 py-2 text-slate-700">
-            <b className="font-semibold">If you reject:</b> {WHAT_HAPPENS[r.kind][1]}
-          </p>
-        </div>
-        <label className="block">
-          <span className="mb-1 block text-[12px] font-medium text-slate-700">
-            Remarks to the handler <span className="font-normal text-slate-500">· required to reject</span>
-          </span>
-          <textarea
-            rows={2}
-            value={remarks}
-            onChange={(e) => setRemarks(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20"
-            aria-invalid={tried && rejectBad}
-          />
-          {tried && rejectBad && <span className="mt-1 block text-[12px] text-red-700">Tell the handler why (at least 10 characters).</span>}
-        </label>
+
+        <Section title="What happens next">
+          <ul className="py-1">
+            <li className="flex items-start gap-2 px-3 py-1">
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-none text-emerald-600" aria-hidden="true" />
+              <span className="text-[12px] leading-snug text-slate-700">
+                <b className="font-semibold">Approve:</b> {WHAT_HAPPENS[r.kind][0]}
+              </span>
+            </li>
+            <li className="flex items-start gap-2 px-3 py-1">
+              <XCircle className="mt-0.5 h-3.5 w-3.5 flex-none text-slate-500" aria-hidden="true" />
+              <span className="text-[12px] leading-snug text-slate-700">
+                <b className="font-semibold">Reject:</b> {WHAT_HAPPENS[r.kind][1]}
+              </span>
+            </li>
+            <li className="flex items-start gap-2 px-3 py-1">
+              <MessageSquareText className="mt-0.5 h-3.5 w-3.5 flex-none text-slate-500" aria-hidden="true" />
+              <span className="text-[12px] leading-snug text-slate-700">{r.handler.split(" ")[0]} sees your decision and remarks on the claim.</span>
+            </li>
+          </ul>
+        </Section>
       </div>
 
-      <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50 px-4 py-2.5">
+      {/* Decision bar – same as an approval */}
+      <div className="flex flex-wrap items-center gap-2 rounded-b-lg border-t border-slate-200 bg-white px-3 py-2">
+        <p className="min-w-0 flex-1 truncate text-[12px] text-slate-500">Every decision is saved in the claim&apos;s audit trail.</p>
         <button
           type="button"
           onClick={() => {
             setTried(true);
             if (!rejectBad) onDecide(false, remarks.trim());
           }}
-          className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-[12.5px] font-semibold text-red-700 hover:bg-red-50"
         >
           <XCircle className="h-4 w-4" aria-hidden="true" /> Reject
         </button>
-        <button type="button" onClick={() => onDecide(true, remarks.trim())} className="flex h-9 items-center gap-1.5 rounded-lg bg-teal-700 px-3 text-[13px] font-semibold text-white hover:bg-teal-800">
+        <button type="button" onClick={() => onDecide(true, remarks.trim())} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-[12.5px] font-semibold text-white hover:bg-emerald-800">
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Approve {k.label.toLowerCase()}
         </button>
       </div>

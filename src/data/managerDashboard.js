@@ -84,7 +84,7 @@ function alertsFor({ claims, byId, approvals, requests }) {
   };
   const a = approvals[0];
   if (a)
-    list.push({ key: "appr", mark: "₹", tone: "bg-red-100 text-red-700", title: `Approval over SLA – ${lakh(a.amount)}`, text: `${a.claimNo.slice(-6)} · ${firstName(a.handler)} · waiting ${Math.floor(a.waitingHours / 24)} d`, cta: "Decide", to: `/od/approvals?claim=${approvalSlug(a.claimNo)}` });
+    list.push({ key: "appr", mark: "₹", tone: "bg-red-100 text-red-700", title: `Approval over SLA – ${lakh(a.amount)}`, text: `${a.claimNo.slice(-6)} · ${firstName(a.handler)} · waiting ${Math.floor(a.waitingHours / 24)} d`, cta: "Decide", to: `/od/approvals?claim=${approvalSlug(a.claimNo)}&mode=decide` });
   const r = requests[0];
   if (r)
     list.push({ key: "req", mark: "?", tone: "bg-teal-100 text-teal-800", title: `${REQUEST_KIND[r.kind].label} request`, text: `${r.claimNo.slice(-6)} · ${firstName(r.handler)} · ${r.reason}`, cta: "Review", to: `/od/approvals?tab=requests&req=${r.id}` });
