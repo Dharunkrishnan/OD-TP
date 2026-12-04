@@ -37,14 +37,12 @@ import {
   UserRound,
   Wallet,
   Wrench,
-  ChevronLeft,
-  ChevronRight,
   FilePen,
-  Inbox,
   ArrowUpRight,
   BadgeCheck,
   CheckCircle2,
   Clock,
+  Copy,
   Eye,
   ChevronDown,
   Info,
@@ -73,7 +71,9 @@ import {
 import { KEYS, readStore, saveStore } from "../../data/odManagerData";
 import { listHandlerRequests, decideHandlerRequest, REQUEST_KIND } from "../../data/handlerRequests";
 import HandlerRequestDetail from "../../components/HandlerRequestDetail";
-import { SortMenu, SortHeader, ariaSort, sortRows } from "../../components/SortControls";
+import { SortMenu, sortRows } from "../../components/SortControls";
+import FilterPill from "../../components/FilterPill";
+import { QueueTable, SlaTime, DueChip, dueInfo, StatusChip, StageDot, RowMenu, ColumnsMenu, useHiddenColumns, Pager, PAGE_ROWS, fmtDay } from "../../components/QueueKit";
 
 
 /* ---------------- helpers ---------------- */
@@ -111,12 +111,60 @@ function nextStep(outcome, c) {
   }
 }
 
+// chips (All · Within my limit · Above my limit · Total loss) and the breached / at risk notices
 const FILTERS = [
   { key: "all", label: "All", test: () => true },
-  { key: "sla", label: "Over SLA", test: (c) => c.overSla },
+  { key: "within", label: "Within my limit", test: (c) => !c.aboveLimit },
   { key: "above", label: "Above my limit", test: (c) => c.aboveLimit },
   { key: "ctl", label: "Total loss", test: (c) => c.basis === "ctl" },
+  { key: "sla", label: "Breached", test: (c) => c.overSla },
+  { key: "near", label: "At risk", test: (c) => !c.overSla && c.waitingHours > APPROVAL_SLA_HOURS - 12 },
 ];
+
+// columns – same idea as My Work Queue: one value per column
+const APPR_COLS = [
+  { key: "claim", label: "Claim no", w: 168, fixed: true },
+  { key: "vehicle", label: "Vehicle no", w: 112 },
+  { key: "insured", label: "Insured", w: 140 },
+  { key: "handler", label: "Handler", w: 88 },
+  { key: "loss", label: "Loss type", w: 168 },
+  { key: "status", label: "Status", w: 140 },
+  { key: "sla", label: "TAT / SLA", title: "Time left against the 2-day approval SLA – minus means breached", w: 92, num: true, breach: true },
+  { key: "due", label: "Due", w: 92 },
+  { key: "sent", label: "Sent on", title: "Date the handler sent it for approval", w: 108, num: true },
+  { key: "amount", label: "Recommended", w: 116, num: true, right: true },
+  { key: "next", label: "Next action", w: 230 },
+];
+const REQ_COLS = [
+  { key: "claim", label: "Claim no", w: 168, fixed: true },
+  { key: "vehicle", label: "Vehicle no", w: 112 },
+  { key: "insured", label: "Insured", w: 150 },
+  { key: "handler", label: "Handler", w: 96 },
+  { key: "kind", label: "Request", w: 150 },
+  { key: "amount", label: "Amount", w: 116, right: true },
+  { key: "sent", label: "Sent on", w: 110 },
+  { key: "reason", label: "Handler's reason", w: 280 },
+];
+// approval SLA as a claim-style SLA, so the TAT / SLA and Due cells read exactly like My Work Queue
+const slaOf = (c) => {
+  const left = APPROVAL_SLA_HOURS - c.waitingHours;
+  const d = Math.floor(Math.abs(left) / 24);
+  const h = Math.round(Math.abs(left) % 24);
+  const txt = d ? `${d} d` : `${h} h`;
+  return {
+    status: left < 0 ? "breach" : left <= 12 ? "risk" : "ok",
+    label: left < 0 ? `Breached ${txt}` : `${txt} left`,
+    dueToday: left >= 0 && left < 24,
+  };
+};
+const nextActionOf = (c, d) => {
+  if (d) return d.outcome === "query" ? "Waiting for the handler's reply" : d.outcome === "referred" ? "With the Zonal Claims Head" : "Handler to act on your decision";
+  if (c.aboveLimit) return `Refer to Zonal Head – ${lakh(c.amount)}`;
+  if (c.docsPending.length) return `Check pending docs – ${c.docsPending[0]}`;
+  if (c.reserveShort) return "Reserve short – review before approving";
+  if (c.basis === "ctl") return `Approve total loss – ${lakh(c.amount)}`;
+  return `Approve ${lakh(c.amount)}${c.overSla ? " – over SLA" : ""}`;
+};
 
 const LISTS = [
   { key: "waiting", label: "Waiting" },
@@ -489,7 +537,6 @@ function NotForRole() {
   );
 }
 
-const PAGE_ROWS = 9;
 // Sort menu – same control as My Work Queue; Recommended and TAT / SLA headings also sort
 const SORTS = [
   { key: "priority", label: "Priority" },
@@ -504,30 +551,8 @@ const SORT_FN = {
   newest: (x, y) => x.waitingHours - y.waitingHours,
   amount: (x, y) => y.amount - x.amount,
 };
-const SLA_STRIPE = { over: "shadow-[inset_3px_0_0_#dc2626]", near: "shadow-[inset_3px_0_0_#f59e0b]", ok: "shadow-[inset_3px_0_0_#10b981]" };
 const slaState = (c) => (c.overSla ? "over" : c.waitingHours > APPROVAL_SLA_HOURS - 12 ? "near" : "ok");
-const fmtShort = (iso) => (iso ? new Date(iso.length > 10 ? iso : iso + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "–");
 
-// table head / cell classes – same as My Work Queue
-const TH = "sticky top-0 border-b border-slate-200 bg-slate-50 px-2 py-2 text-left align-bottom font-semibold leading-tight";
-const TD = "border-b border-slate-100 bg-white px-2 py-2 align-middle group-hover:bg-[#eef8f6]";
-const Tag = ({ tone = "bg-slate-100 text-slate-700 ring-slate-200", children }) => (
-  <span className={`inline-block rounded px-1.5 text-[10.5px] font-semibold uppercase leading-4 tracking-wide ring-1 ring-inset ${tone}`}>{children}</span>
-);
-
-function IconBtn({ label, title, onClick, Icon, tone = "sky" }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      title={title}
-      className={`grid h-7 w-7 place-items-center rounded-md text-slate-500 transition ${tone === "sky" ? "hover:bg-sky-50 hover:text-sky-700" : "hover:bg-teal-50 hover:text-teal-700"}`}
-    >
-      <Icon className="h-4 w-4" aria-hidden="true" />
-    </button>
-  );
-}
 
 function ApprovalsPage() {
   const navigate = useNavigate();
@@ -539,6 +564,7 @@ function ApprovalsPage() {
   const [loss, setLoss] = useState("");
   const [sort, setSort] = useState("priority");
   const [colSort, setColSort] = useState({ key: "", dir: "" }); // heading sort; overrides the Sort menu while set
+  const [hiddenCols, setHiddenCols] = useHiddenColumns("smartclaims-appr-cols");
   const [query, setQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -570,7 +596,8 @@ function ApprovalsPage() {
   const showTest = (FILTERS.find((f) => f.key === show) || FILTERS[0]).test;
   const numOf = {
     amount: (c) => decisions[c.claimNo]?.amount ?? c.amount,
-    tat: (c) => (tab === "decided" ? decisions[c.claimNo]?.at || "" : APPROVAL_SLA_HOURS - c.waitingHours),
+    sla: (c) => (tab === "decided" ? decisions[c.claimNo]?.at || "" : APPROVAL_SLA_HOURS - c.waitingHours),
+    sent: (c) => -c.waitingHours,
   };
   const list = useMemo(
     () => sortRows(tab === "decided" ? base : base.filter(showTest), colSort, numOf, tab === "decided" ? null : SORT_FN[sort]),
@@ -664,10 +691,83 @@ function ApprovalsPage() {
       </div>
     );
 
-  /* ---------------- the queue ---------------- */
+  /* ---------------- the queue – same layout as the handler's My Work Queue ---------------- */
+  const counts = { waiting: pending.length, requests: reqs.length, decided: decided.length };
+  const nearCount = pending.filter((c) => slaState(c) === "near").length;
+  const shown = tab === "requests" ? reqList : list;
+  const amountShown = tab === "requests" ? reqList.reduce((t, r) => t + (r.kind === "RESERVE" ? r.to : r.reserve), 0) : list.reduce((t, c) => t + (decisions[c.claimNo]?.amount ?? c.amount), 0);
+  const visibleCols = APPR_COLS.filter((c) => c.fixed || !hiddenCols.includes(c.key)).map((c) => (c.key === "sla" && tab === "decided" ? { ...c, label: "Decided on", title: "Date of your decision" } : c));
+
+  const cell = (key, c) => {
+    const d = decisions[c.claimNo];
+    switch (key) {
+      case "claim":
+        return (
+          <span className="flex items-center gap-1">
+            <span className="font-mono font-semibold text-teal-800">{c.claimNo}</span>
+            {c.basis === "ctl" && <span title="Total loss" className="rounded bg-slate-100 px-1 text-[10.5px] font-bold leading-4 text-slate-700">TL</span>}
+          </span>
+        );
+      case "vehicle":
+        return c.regNo;
+      case "insured":
+        return <span title={c.insured}>{c.insured}</span>;
+      case "handler":
+        return firstName(c.handler);
+      case "loss":
+        return <StageDot color={c.basis === "ctl" ? "bg-violet-500" : /flood|cat/i.test(c.lossType) ? "bg-sky-500" : /fire/i.test(c.lossType) ? "bg-orange-500" : "bg-teal-500"}>{c.lossType}</StageDot>;
+      case "status":
+        return d ? <StatusChip label={OUTCOME[d.outcome].label} tone={OUTCOME[d.outcome].tone} /> : c.aboveLimit ? <StatusChip label="Refer up" tone="bg-indigo-50 text-indigo-800 ring-indigo-200" title={`Above my ${lakh(MANAGER_AUTHORITY)} authority`} /> : <StatusChip label="Awaiting decision" tone="bg-sky-50 text-sky-800 ring-sky-200" />;
+      case "sla":
+        return d ? fmtDay(d.at) : <SlaTime sla={slaOf(c)} />;
+      case "due":
+        return d ? "–" : <DueChip due={dueInfo({ sla: slaOf(c), dueToday: slaOf(c).dueToday })} />;
+      case "sent":
+        return fmtDay(new Date(Date.now() - c.waitingHours * 3600000));
+      case "amount":
+        return <span className="font-semibold text-slate-900">{inr(d?.amount ?? c.amount)}</span>;
+      case "next":
+        return <span title={nextActionOf(c, d)}>{nextActionOf(c, d)}</span>;
+      default:
+        return null;
+    }
+  };
+  const reqCell = (key, r) => {
+    switch (key) {
+      case "claim":
+        return <span className="font-mono font-semibold text-teal-800">{r.claimNo}</span>;
+      case "vehicle":
+        return r.regNo;
+      case "insured":
+        return <span title={r.insured}>{r.insured}</span>;
+      case "handler":
+        return firstName(r.handler);
+      case "kind":
+        return <StatusChip label={REQUEST_KIND[r.kind].label} tone={REQUEST_KIND[r.kind].tone} />;
+      case "amount":
+        return <span className="font-semibold text-slate-900">{inr(r.kind === "RESERVE" ? r.to : r.reserve)}</span>;
+      case "sent":
+        return fmtDay(r.raisedOn);
+      case "reason":
+        return <span title={r.reason}>{r.reason}</span>;
+      default:
+        return null;
+    }
+  };
+  const rowMenu = (c) => (
+    <RowMenu
+      label={c.claimNo}
+      items={[
+        ...(getClaimDetail(c.claimNo) ? [{ label: "Open Claim 360", Icon: Eye, note: "Full claim – documents, timeline, notes", onClick: () => navigate(`/od/claims/${claimSlug(c.claimNo)}`) }] : []),
+        ...(!decisions[c.claimNo] ? [{ label: "Raise a query to the handler", Icon: MessageSquareReply, note: "Approval SLA pauses until answered", onClick: () => { openApproval(c, true); setDialog("query"); } }] : []),
+        { label: "Copy claim number", Icon: Copy, onClick: () => { try { navigator.clipboard?.writeText(c.claimNo); } catch { /* ignore */ } flash(`${c.claimNo} copied`); } },
+      ]}
+    />
+  );
+
   return shell(
     <section className="flex flex-col rounded-lg border border-slate-200 bg-white">
-      {/* Title row: list switch on the left, search on the right */}
+      {/* Title row: Waiting / From handlers / Decided on the left; Showing · Amount and search on the right */}
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-1">
         <span className="inline-flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Approval lists">
           {LISTS.map((t) => (
@@ -677,34 +777,42 @@ function ApprovalsPage() {
               role="tab"
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
-              className={`flex h-7 items-center rounded-md px-3 text-[12.5px] font-semibold ${tab === t.key ? "bg-white text-[#0B1F3A] shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+              className={`flex h-7 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-semibold ${tab === t.key ? "bg-white text-[#0B1F3A] shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
             >
               {t.label}
+              <span className={`rounded px-1.5 text-[11px] ${tab === t.key ? "bg-teal-700 text-white" : "bg-slate-200 text-slate-600"}`}>{counts[t.key]}</span>
             </button>
           ))}
         </span>
-        <label className="flex h-8 w-full max-w-[280px] items-center gap-2 rounded-lg border border-slate-300 px-2 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-600/20">
-          <Search className="h-3.5 w-3.5 flex-none text-slate-500" aria-hidden="true" />
-          <input
-            value={query}
-            onChange={(e) => { setQuery(e.target.value); setPage(1); }}
-            placeholder="Claim no, insured or handler"
-            aria-label="Search approvals"
-            className="h-full min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-slate-500"
-          />
-          {query && (
-            <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="text-slate-500 hover:text-slate-700">
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </label>
+        <span className="flex flex-wrap items-center gap-3">
+          <span className="text-[12px] text-slate-500">
+            Showing <b className="font-semibold text-slate-700">{shown.length}</b> of {tab === "requests" ? reqs.length : tab === "decided" ? decided.length : pending.length}
+            <span className="mx-1.5 text-slate-300">·</span>
+            Amount <b className="font-semibold text-slate-700">{lakh(amountShown)}</b>
+          </span>
+          <label className="flex h-8 w-[240px] items-center gap-2 rounded-lg border border-slate-300 px-2 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-600/20">
+            <Search className="h-3.5 w-3.5 flex-none text-slate-500" aria-hidden="true" />
+            <input
+              value={query}
+              onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+              placeholder="Claim no, insured or handler"
+              aria-label="Search approvals"
+              className="h-full min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-slate-500"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="text-slate-500 hover:text-slate-700">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </label>
+        </span>
       </div>
 
-      {/* Toolbar: compact chips on the left, SLA notice + Filters + Sort on the right – waiting list only */}
+      {/* Toolbar: chips on the left; breached / due soon + Filters + Sort + Columns on the right */}
       {tab === "waiting" && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-2.5 py-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-slate-200 bg-slate-50/70 px-2.5 py-2 xl:flex-nowrap">
           <div role="tablist" aria-label="Show" className="flex flex-wrap items-center gap-1.5">
-            {FILTERS.map((f) => {
+            {FILTERS.filter((f) => f.key !== "sla" && f.key !== "near").map((f) => {
               const on = show === f.key;
               return (
                 <button
@@ -713,22 +821,43 @@ function ApprovalsPage() {
                   role="tab"
                   aria-selected={on}
                   onClick={() => { setShow(f.key); setPage(1); }}
-                  className={`flex h-8 items-center rounded-lg border bg-white px-3.5 text-[12.5px] font-semibold shadow-[0_1px_2px_rgba(15,23,42,0.05)] ${on ? "border-teal-600 text-teal-900 ring-2 ring-teal-600/15" : "border-slate-200 text-slate-700 hover:border-slate-300"}`}
+                  className={`flex h-8 flex-none items-center rounded-lg border bg-white px-3.5 text-[12.5px] font-semibold shadow-[0_1px_2px_rgba(15,23,42,0.05)] ${on ? "border-teal-600 text-teal-900 ring-2 ring-teal-600/15" : "border-slate-200 text-slate-700 hover:border-slate-300"}`}
                 >
                   {f.label}
                 </button>
               );
             })}
           </div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {overCount > 0 ? (
-              <span className="flex h-8 items-center gap-1.5 rounded-full bg-red-50 px-3 text-[12px] font-semibold text-red-800 ring-1 ring-inset ring-red-200">
-                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {overCount} over SLA
-              </span>
-            ) : (
+          <div className="ml-auto flex flex-none flex-wrap items-center gap-2 xl:flex-nowrap">
+            {overCount === 0 && nearCount === 0 ? (
               <span className="flex h-8 items-center gap-1.5 rounded-full bg-emerald-50 px-3 text-[12px] font-semibold text-emerald-800">
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> All within SLA
               </span>
+            ) : (
+              <>
+                {overCount > 0 && (
+                  <button
+                    type="button"
+                    aria-pressed={show === "sla"}
+                    onClick={() => { setShow(show === "sla" ? "all" : "sla"); setPage(1); }}
+                    title="Show only claims over the approval SLA"
+                    className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ring-1 ring-inset ${show === "sla" ? "bg-red-700 text-white ring-red-700" : "bg-red-50 text-red-800 ring-red-200 hover:ring-red-400"}`}
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {overCount} breached
+                  </button>
+                )}
+                {nearCount > 0 && (
+                  <button
+                    type="button"
+                    aria-pressed={show === "near"}
+                    onClick={() => { setShow(show === "near" ? "all" : "near"); setPage(1); }}
+                    title="Show only claims due within 12 hours"
+                    className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ring-1 ring-inset ${show === "near" ? "bg-amber-700 text-white ring-amber-700" : "bg-amber-50 text-amber-900 ring-amber-200 hover:ring-amber-400"}`}
+                  >
+                    <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {nearCount} at risk
+                  </button>
+                )}
+              </>
             )}
             <button
               type="button"
@@ -741,174 +870,62 @@ function ApprovalsPage() {
               <ListFilter className="h-4 w-4" aria-hidden="true" /> Filters
             </button>
             <SortMenu value={sort} onChange={(v) => { setSort(v); setColSort({ key: "", dir: "" }); setPage(1); }} options={SORTS} />
+            <ColumnsMenu columns={APPR_COLS} hidden={hiddenCols} onChange={setHiddenCols} />
           </div>
         </div>
       )}
       {tab === "waiting" && filtersOpen && (
         <div id="appr-filters" className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white px-2.5 py-2">
-          {[
-            ["Handler", handler, setHandler, handlers],
-            ["Loss type", loss, setLoss, losses],
-          ].map(([label, value, set, opts]) => (
-            <label key={label} className={`flex h-8 items-center gap-1.5 rounded-full border pl-3 pr-1 text-[12px] font-semibold ${value ? "border-teal-600 bg-teal-50 text-teal-900" : "border-slate-300 bg-white text-slate-700"}`}>
-              {label}
-              <select value={value} onChange={(e) => { set(e.target.value); setPage(1); }} className="h-full bg-transparent pr-1 text-[12px] outline-none">
-                <option value="">All</option>
-                {opts.map((o) => (
-                  <option key={o} value={o}>
-                    {o}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
-          {filtersApplied > 0 && (
-            <button type="button" onClick={() => { setHandler(""); setLoss(""); }} className="h-8 rounded-full px-2.5 text-[12px] font-semibold text-teal-700 hover:bg-teal-50">
-              Clear all
-            </button>
-          )}
+          <FilterPill label="Handler" icon={UserRound} value={handler} onChange={(v) => { setHandler(v); setPage(1); }} options={handlers} allLabel="All" />
+          <FilterPill label="Loss type" icon={Car} value={loss} onChange={(v) => { setLoss(v); setPage(1); }} options={losses} allLabel="All" />
         </div>
       )}
 
-      {/* Table */}
-      <div className="overflow-x-auto">
-        {tab === "requests" ? (
-          <table className="w-full min-w-[860px] table-fixed border-separate border-spacing-0 text-[12px]">
-            <thead>
-              <tr className="whitespace-nowrap text-[11px] uppercase text-slate-500">
-                <th scope="col" className={`${TH} w-[18%] pl-3`}>Claim no</th>
-                <th scope="col" className={TH}>Insured · vehicle</th>
-                <th scope="col" className={`${TH} w-[13%]`}>Handler</th>
-                <th scope="col" className={`${TH} w-[15%]`}>Request</th>
-                <th scope="col" className={`${TH} w-[12%] text-right`}>Amount</th>
-                <th scope="col" className={`${TH} w-[10%]`}>Sent on</th>
-                <th scope="col" className={`${TH} w-[72px] text-center`}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} className="group whitespace-nowrap">
-                  <td className={`${TD} pl-3 font-mono font-semibold text-teal-800`}>{r.claimNo}</td>
-                  <td className={`${TD} truncate`} title={`${r.insured} · ${r.vehicle}`}>{r.insured} · {r.vehicle}</td>
-                  <td className={`${TD} truncate`}>{r.handler}</td>
-                  <td className={TD}>
-                    <span className={`inline-block rounded-md px-2 text-[12px] font-semibold leading-5 ring-1 ring-inset ${REQUEST_KIND[r.kind].tone}`}>{REQUEST_KIND[r.kind].label}</span>
-                  </td>
-                  <td className={`${TD} text-right font-semibold tabular-nums`}>{inr(r.kind === "RESERVE" ? r.to : r.reserve)}</td>
-                  <td className={TD}>{fmtShort(r.raisedOn)}</td>
-                  <td className={TD}>
-                    <span className="flex justify-center gap-1">
-                      <IconBtn label={`Review request ${r.claimNo}`} title="Review and decide" Icon={FilePen} tone="teal" onClick={() => setParams({ tab: "requests", req: r.id })} />
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <table className="w-full min-w-[1040px] table-fixed border-separate border-spacing-0 text-[12px]">
-            <thead>
-              <tr className="whitespace-nowrap text-[11px] uppercase text-slate-500">
-                <th scope="col" className={`${TH} w-[17%] pl-3`}>Claim no</th>
-                <th scope="col" className={TH}>Insured &amp; vehicle</th>
-                <th scope="col" className={`${TH} w-[11%]`}>Handler</th>
-                <th scope="col" className={`${TH} w-[12%]`}>Loss type</th>
-                <th scope="col" aria-sort={ariaSort(colSort, "amount")} className={`${TH} w-[11%] text-right`}>
-                  <SortHeader label="Recommended" k="amount" colSort={colSort} setColSort={(v) => { setColSort(v); setPage(1); }} right />
-                </th>
-                <th scope="col" className={`${TH} w-[15%]`}>Status</th>
-                <th scope="col" aria-sort={ariaSort(colSort, "tat")} className={`${TH} w-[10%]`} title={tab === "decided" ? undefined : "Time left against the approval SLA – minus means breached"}>
-                  <SortHeader label={tab === "decided" ? "Decided on" : "TAT / SLA"} k="tat" colSort={colSort} setColSort={(v) => { setColSort(v); setPage(1); }} />
-                </th>
-                <th scope="col" className={`${TH} w-[80px] text-center`}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((c) => {
-                const d = decisions[c.claimNo];
-                const st = slaState(c);
-                return (
-                  <tr key={c.claimNo} className="group whitespace-nowrap">
-                    <td className={`${TD} pl-3 ${d ? "" : SLA_STRIPE[st]}`}>
-                      <span className="block font-mono text-[12px] font-semibold text-teal-800">{c.claimNo}</span>
-                      <span className="mt-0.5 flex gap-1">
-                        {c.basis === "ctl" && <Tag>Total loss</Tag>}
-                        {c.docsPending.length > 0 && <Tag tone="bg-amber-50 text-amber-800 ring-amber-200">Docs pending</Tag>}
-                        {c.basis !== "ctl" && !c.docsPending.length && <Tag tone="bg-teal-50 text-teal-800 ring-teal-200">Assessed</Tag>}
-                      </span>
-                    </td>
-                    <td className={`${TD} min-w-0`}>
-                      <span className="block truncate text-[12.5px] font-medium text-slate-900">{c.insured}</span>
-                      <span className="block truncate text-[11.5px] text-slate-600">
-                        {c.vehicle} · {c.regNo}
-                      </span>
-                    </td>
-                    <td className={`${TD} truncate`}>{c.handler}</td>
-                    <td className={TD}>
-                      <span className="block truncate">{c.lossType.split(" – ")[0]}</span>
-                      <span className="block truncate text-[11.5px] text-slate-600">{c.lossType.split(" – ")[1] || (c.basis === "ctl" ? "CTL" : "")}</span>
-                    </td>
-                    <td className={`${TD} text-right text-[12.5px] font-semibold tabular-nums`}>{inr(d?.amount ?? c.amount)}</td>
-                    <td className={TD}>
-                      {d ? (
-                        <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 text-[12px] font-semibold leading-[18px] ring-1 ring-inset ${OUTCOME[d.outcome].tone}`}>{OUTCOME[d.outcome].label}</span>
-                      ) : c.aboveLimit ? (
-                        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 text-[12px] font-semibold leading-[18px] ring-1 ring-inset bg-indigo-50 text-indigo-800 ring-indigo-200" title={`Above my ${lakh(MANAGER_AUTHORITY)} authority – refer to the ${ZONAL_HEAD.role}`}>
-                          Refer up
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 text-[12px] font-semibold leading-[18px] ring-1 ring-inset bg-sky-50 text-sky-800 ring-sky-200">Awaiting decision</span>
-                      )}
-                    </td>
-                    {d ? (
-                      <td className={TD}>{fmtShort(d.at)}</td>
-                    ) : (
-                      <td className={`${TD} ${st === "over" ? "!bg-red-50" : ""}`}>
-                        <span className={`block text-[13px] font-bold leading-4 tabular-nums ${st === "over" ? "text-red-700" : st === "near" ? "text-amber-700" : "text-emerald-700"}`}>
-                          {st === "over" ? `−${waitLabel(c.waitingHours - APPROVAL_SLA_HOURS)}` : waitLabel(APPROVAL_SLA_HOURS - c.waitingHours)}
-                        </span>
-                        <span className="block text-[11px] leading-4 text-slate-600">{st === "over" ? "Breached" : st === "near" ? "Due soon" : "On track"}</span>
-                      </td>
-                    )}
-                    <td className={TD}>
-                      <span className="flex justify-center gap-1">
-                        <IconBtn label={`View ${c.claimNo}`} title="View (read only)" Icon={Eye} onClick={() => openApproval(c)} />
-                        {!d && <IconBtn label={`Decide ${c.claimNo}`} title="Open and decide" Icon={FilePen} tone="teal" onClick={() => openApproval(c, true)} />}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-        {rows.length === 0 && (
-          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-            <Inbox className="h-8 w-8 text-slate-300" aria-hidden="true" />
-            <p className="text-sm font-medium text-slate-700">
-              {tab === "requests" ? "No requests from handlers right now." : tab === "decided" ? "No decisions yet in this session." : pending.length ? "No claim matches these filters." : "All caught up – nothing waiting for your approval."}
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* Pagination – 9 per page, same as My Work Queue */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-1.5 text-[12px] text-slate-500">
-        <span>{rowsAll.length === 0 ? "0 items" : `${(cur - 1) * PAGE_ROWS + 1}–${Math.min(cur * PAGE_ROWS, rowsAll.length)} of ${rowsAll.length}`}</span>
-        <nav aria-label="Pages" className="flex items-center gap-1">
-          <button type="button" onClick={() => setPage(Math.max(1, cur - 1))} disabled={cur === 1} aria-label="Previous page" className="flex h-7 items-center gap-1 rounded-md border border-slate-300 px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous
-          </button>
-          {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
-            <button key={n} type="button" onClick={() => setPage(n)} aria-current={n === cur ? "page" : undefined} aria-label={`Page ${n}`} className={`h-7 min-w-7 rounded-md px-2 text-[12px] font-medium ${n === cur ? "bg-[#0B1F3A] text-white" : "border border-slate-300 text-slate-700 hover:bg-slate-50"}`}>
-              {n}
+      {/* Table – one value per column, claim no and Actions fixed, the rest scrolls sideways */}
+      {tab === "requests" ? (
+        <QueueTable
+          columns={REQ_COLS}
+          rows={rows}
+          rowKey={(r) => r.id}
+          cell={reqCell}
+          stripe={() => "ok"}
+          breached={() => false}
+          colSort={{ key: "", dir: "" }}
+          setColSort={() => {}}
+          actionsW={80}
+          empty="No requests from handlers right now."
+          actions={(r) => (
+            <button type="button" onClick={() => setParams({ tab: "requests", req: r.id })} aria-label={`Review request ${r.claimNo}`} title="Review and decide" className="grid h-7 w-7 place-items-center rounded-md text-slate-500 transition hover:bg-teal-50 hover:text-teal-700">
+              <FilePen className="h-4 w-4" aria-hidden="true" />
             </button>
-          ))}
-          <button type="button" onClick={() => setPage(Math.min(pages, cur + 1))} disabled={cur === pages} aria-label="Next page" className="flex h-7 items-center gap-1 rounded-md border border-slate-300 px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
-            Next <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </nav>
-      </div>
+          )}
+        />
+      ) : (
+        <QueueTable
+          columns={visibleCols}
+          rows={rows}
+          rowKey={(c) => c.claimNo}
+          cell={cell}
+          stripe={(c) => (decisions[c.claimNo] ? "" : slaOf(c).status)}
+          breached={(c) => !decisions[c.claimNo] && c.overSla}
+          colSort={colSort}
+          setColSort={(v) => { setColSort(v); setPage(1); }}
+          empty={tab === "decided" ? "No decisions yet in this session." : pending.length ? "No claim matches these filters." : "All caught up – nothing waiting for your approval."}
+          actions={(c) => (
+            <>
+              <button type="button" onClick={() => openApproval(c)} aria-label={`View ${c.claimNo}`} title="View (read only)" className="grid h-7 w-7 place-items-center rounded-md text-slate-500 transition hover:bg-sky-50 hover:text-sky-700">
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button type="button" onClick={() => openApproval(c, true)} disabled={!!decisions[c.claimNo]} aria-label={`Decide ${c.claimNo}`} title={decisions[c.claimNo] ? "Already decided" : "Open and decide"} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 transition hover:bg-teal-50 hover:text-teal-700 disabled:opacity-30 disabled:hover:bg-transparent">
+                <FilePen className="h-4 w-4" aria-hidden="true" />
+              </button>
+              {rowMenu(c)}
+            </>
+          )}
+        />
+      )}
+
+      <Pager total={rowsAll.length} page={cur} onPage={setPage} unit={tab === "requests" ? "requests" : "claims"} />
     </section>
   );
 }

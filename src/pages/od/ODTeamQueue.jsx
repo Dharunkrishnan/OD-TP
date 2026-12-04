@@ -4,8 +4,9 @@
 //
 // Only what a manager needs here:
 //   - every open claim of the team, worst SLA first
-//   - who has it (handler strip with load vs capacity, on-leave marker)
-//   - filters: Show (all / breached / at risk / due today) · Stage · Pending with · search
+//   - same layout as the handler's My Work Queue: handler switch + search · lifecycle chips · SLA notices ·
+//     Filters button (Show · Status · Pending with · Loss type) · Sort menu · 9 rows a page · no counts on tabs
+//   - who has it (handler column, on-leave marker, moved-from note)
 //   - Reallocate: one claim, ticked claims, or all / due-today claims of a handler on leave
 //     → one handler, or spread across the team (lowest load first); reason mandatory
 //   - quick read-only preview of a claim
@@ -19,24 +20,31 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
-  ArrowUpDown,
+  BellRing,
+  Copy,
+  PanelRight,
+  Car,
+  CheckCircle2,
+  CircleDot,
+  FilterX,
+  ShieldAlert,
+  TrendingUp,
   Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Eye,
-  Layers,
   ListFilter,
   Plane,
   Search,
   Shuffle,
   Undo2,
   User,
-  Users,
   X,
   XCircle,
 } from "lucide-react";
+import { SortMenu, sortRows } from "../../components/SortControls";
+import FilterPill from "../../components/FilterPill";
+import { QueueTable, SlaTime, DueChip, dueInfo, slaMinutes, StatusChip, StageDot, RowMenu, ColumnsMenu, useHiddenColumns, Pager, PAGE_ROWS, fmtDay } from "../../components/QueueKit";
+import { WORK_STATUSES } from "../../data/odHandlerMock";
 import ODShell from "../../components/layout/ODShell";
 import { auditLog, useAuth, getRole } from "../../auth";
 import { claimSlug } from "../../data/odClaimDetail";
@@ -46,16 +54,10 @@ import { TEAM_CLAIMS, STAGE_ORDER, KEYS, readStore, saveStore } from "../../data
 /* ================================================================== */
 /* Helpers                                                             */
 /* ================================================================== */
-const PAGE_SIZE = 15;
+const PAGE_SIZE = PAGE_ROWS; // 9, same as My Work Queue
 const SLA_RANK = { breach: 0, risk: 1, ok: 2 };
 const HANDLER = Object.fromEntries(TEAM.map((h) => [h.userId, h]));
 const first = (n) => n.split(" ")[0];
-const initials = (n) =>
-  n
-    .split(" ")
-    .slice(0, 2)
-    .map((p) => p[0])
-    .join("");
 const lakh = (n) => (n >= 100000 ? `₹${(n / 100000).toFixed(2)} L` : "₹" + Number(n).toLocaleString("en-IN"));
 const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
 
@@ -65,9 +67,12 @@ const SHOW = [
   { key: "risk", label: "At risk" },
   { key: "due", label: "Due today" },
 ];
+// Same Sort menu as the handler's My Work Queue; SLA, Age and Reserve headings also sort
 const SORTS = [
   { key: "priority", label: "Priority" },
-  { key: "age", label: "Oldest first" },
+  { key: "due", label: "Due date" },
+  { key: "oldest", label: "Oldest first" },
+  { key: "newest", label: "Newest first" },
   { key: "reserve", label: "Highest reserve" },
 ];
 const REASONS = ["Handler on leave", "Workload balancing", "Needs specialist (total loss / theft / SIU)", "Conflict of interest", "Customer escalation", "Other"];
@@ -82,7 +87,53 @@ const STAGE_DOT = {
   "Repair / DO": "bg-teal-500",
   Payment: "bg-emerald-500",
 };
-const SLA_STRIPE = { breach: "shadow-[inset_3px_0_0_#dc2626]", risk: "shadow-[inset_3px_0_0_#f59e0b]", ok: "shadow-[inset_3px_0_0_#10b981]" };
+
+// columns – same as My Work Queue (one value per column) plus Handler
+const TQ_COLS = [
+  { key: "claim", label: "Claim no", w: 170, fixed: true },
+  { key: "vehicle", label: "Vehicle no", w: 108 },
+  { key: "insured", label: "Insured", w: 130 },
+  { key: "handler", label: "Handler", w: 104 },
+  { key: "stage", label: "Stage", w: 160 },
+  { key: "status", label: "Status", w: 112 },
+  { key: "sla", label: "TAT / SLA", title: "Turnaround time (TAT) left against the SLA – minus means breached", w: 88, num: true, breach: true },
+  { key: "due", label: "Due", w: 92 },
+  { key: "regd", label: "Regd. date", title: "Registration date", w: 104, num: true },
+  { key: "age", label: "Age", w: 64, num: true, right: true },
+  { key: "reserve", label: "Reserve", w: 100, num: true, right: true },
+  { key: "pending", label: "Pending with", w: 130 },
+  { key: "next", label: "Next action", w: 220 },
+];
+
+// work status – same four values and colours as the handler's queue.
+// Karthik's claims carry their real status; for the demo handlers it is worked out from stage and age.
+// registration date from the claim age (demo data has no stored date for the other handlers)
+const TODAY = new Date();
+const regDateOf = (c) => (c.regDate ? c.regDate : new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate() - c.ageDays));
+const STATUS_KEYS = ["Not started", "In progress", "Returned", "Resubmitted"];
+function statusOf(c) {
+  if (c.status && STATUS_KEYS.includes(c.status)) return c.status;
+  const n = Number(c.claimNo.slice(-4));
+  if ((c.stage === "Registered" || c.stage === "NBNR") && c.ageDays <= 3) return "Not started";
+  if (n % 17 === 0) return "Returned";
+  if (c.stage === "Approval" && n % 2) return "Resubmitted";
+  return "In progress";
+}
+
+// compact flag icon next to the claim no (full text on hover / screen reader)
+function FlagDot({ text }) {
+  const fraud = text === "Fraud flag";
+  const Icon = fraud ? ShieldAlert : TrendingUp;
+  return (
+    <span title={text} className={`grid h-4 w-4 flex-none place-items-center rounded ${fraud ? "bg-red-600 text-white" : "bg-amber-100 text-amber-800"}`}>
+      <Icon className="h-2.5 w-2.5" aria-hidden="true" />
+      <span className="sr-only">{text}</span>
+    </span>
+  );
+}
+
+// short chip names so the lifecycle fits on one row (full name on hover)
+const CHIP_LABEL = { "Survey pending": "Survey", "Documents pending": "Docs pending" };
 
 const readMoves = () => readStore(KEYS.moves);
 const saveMoves = (m) => saveStore(KEYS.moves, m);
@@ -102,68 +153,6 @@ function SlaChip({ sla }) {
   );
 }
 
-/** Small dropdown pill used for the filters */
-function Pill({ icon: Icon, label, value, options, onChange }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false);
-    const esc = (e) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  const current = options.find((o) => o.key === value) || options[0];
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] ${value !== options[0].key ? "border-teal-600 bg-teal-50 text-teal-900" : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"}`}
-      >
-        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-        {label}: <b className="font-semibold text-slate-900">{current.label}</b>
-        {current.count != null && <span className="text-slate-500">{current.count}</span>}
-        <ChevronDown className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-      </button>
-      {open && (
-        <ul role="listbox" className="absolute left-0 top-full z-30 mt-1 max-h-72 min-w-[200px] overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-          {options.map((o) => (
-            <li key={o.key}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={o.key === value}
-                onClick={() => {
-                  onChange(o.key);
-                  setOpen(false);
-                }}
-                className={`flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-slate-100 ${o.key === value ? "font-semibold text-teal-800" : "text-slate-700"}`}
-              >
-                <span>{o.label}</span>
-                <span className="flex items-center gap-1.5">
-                  {o.count != null && <span className="tabular-nums text-slate-500">{o.count}</span>}
-                  {o.key === value && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-/* ================================================================== */
-/* Reallocate dialog                                                   */
-/* ================================================================== */
-// spread: each claim goes to the active handler with the lowest load at that moment
 function spreadPlan(claims, loads, exclude) {
   const live = { ...loads };
   const targets = TEAM.filter((h) => h.status !== "leave" && !exclude.includes(h.userId));
@@ -479,10 +468,14 @@ function TeamQueuePage() {
   const [params, setParams] = useSearchParams();
   const [moves, setMoves] = useState(readMoves);
   const [query, setQuery] = useState("");
-  const [stage, setStage] = useState("all");
-  const [pending, setPending] = useState("all");
+  const [stage, setStage] = useState("");
+  const [pending, setPending] = useState("");
+  const [status, setStatus] = useState("");
+  const [loss, setLoss] = useState("");
   const [sort, setSort] = useState("priority");
-  const [page, setPage] = useState(0);
+  const [colSort, setColSort] = useState({ key: "", dir: "" }); // heading sort; overrides the Sort menu while set
+  const [hiddenCols, setHiddenCols] = useHiddenColumns("smartclaims-tq-cols");
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState(() => new Set());
   const [dialog, setDialog] = useState(null); // { claims, reason }
   const [preview, setPreview] = useState(null);
@@ -490,63 +483,77 @@ function TeamQueuePage() {
   const toastTimer = useRef(0);
 
   const handlerKey = params.get("handler") || "all";
-  const show = SHOW.some((s) => s.key === params.get("show")) ? params.get("show") : "all";
+  const show = SHOW.some((x) => x.key === params.get("show")) ? params.get("show") : "all";
+  // a filter carried from the dashboard opens the filter row so the manager sees it
+  const [filtersOpen, setFiltersOpen] = useState(show !== "all");
   const setParam = (k, v) => {
     const next = new URLSearchParams(params);
     if (!v || v === "all") next.delete(k);
     else next.set(k, v);
     setParams(next, { replace: true });
-    setPage(0);
+    setPage(1);
     setSelected(new Set());
   };
 
-  // claims with their current handler (after this session's reallocations)
-  const claims = useMemo(() => TEAM_CLAIMS.map((c) => ({ ...c, effHandler: moves[c.claimNo]?.to || c.handlerId })), [moves]);
+  // claims with their current handler (after this session's reallocations) and work status
+  const claims = useMemo(() => TEAM_CLAIMS.map((c) => ({ ...c, effHandler: moves[c.claimNo]?.to || c.handlerId, status: statusOf(c) })), [moves]);
   const loads = useMemo(() => Object.fromEntries(TEAM.map((h) => [h.userId, claims.filter((c) => c.effHandler === h.userId).length])), [claims]);
-  const statsFor = (list) => ({ n: list.length, breach: list.filter((c) => c.sla.status === "breach").length, risk: list.filter((c) => c.sla.status === "risk").length, due: list.filter((c) => c.dueToday).length });
 
   const showTest = { all: () => true, breach: (c) => c.sla.status === "breach", risk: (c) => c.sla.status === "risk", due: (c) => c.dueToday };
   const byHandler = claims.filter((c) => handlerKey === "all" || c.effHandler === handlerKey);
+  const inStage = byHandler.filter((c) => !stage || c.stage === stage);
   const q = query.trim().toLowerCase();
-  const list = byHandler
+  const filteredList = inStage
     .filter(showTest[show])
-    .filter((c) => stage === "all" || c.stage === stage)
-    .filter((c) => pending === "all" || c.pendingWith === pending)
-    .filter((c) => !q || [c.claimNo, c.insured, c.regNo, c.vehicle].some((v) => v.toLowerCase().includes(q)))
-    .sort((a, b) =>
-      sort === "age"
-        ? b.ageDays - a.ageDays
-        : sort === "reserve"
-          ? b.reserve - a.reserve
-          : SLA_RANK[a.sla.status] - SLA_RANK[b.sla.status] || Number(b.dueToday) - Number(a.dueToday) || b.ageDays - a.ageDays
-    );
+    .filter((c) => !pending || c.pendingWith === pending)
+    .filter((c) => !status || c.status === status)
+    .filter((c) => !loss || c.lossType === loss)
+    .filter((c) => !q || [c.claimNo, c.insured, c.regNo, c.vehicle].some((v) => v.toLowerCase().includes(q)));
+  const SORT_FN = {
+    priority: (x, y) => SLA_RANK[x.sla.status] - SLA_RANK[y.sla.status] || Number(y.dueToday) - Number(x.dueToday) || y.ageDays - x.ageDays,
+    due: (x, y) => slaMinutes(x.sla) - slaMinutes(y.sla),
+    oldest: (x, y) => y.ageDays - x.ageDays,
+    newest: (x, y) => x.ageDays - y.ageDays,
+    reserve: (x, y) => y.reserve - x.reserve,
+  };
+  const list = sortRows(filteredList, colSort, { sla: (c) => slaMinutes(c.sla), regd: (c) => -c.ageDays, age: (c) => c.ageDays, reserve: (c) => c.reserve }, SORT_FN[sort]);
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
-  const pageNo = Math.min(page, pages - 1);
-  const pageRows = list.slice(pageNo * PAGE_SIZE, pageNo * PAGE_SIZE + PAGE_SIZE);
-  const reserveShown = list.reduce((t, c) => t + c.reserve, 0);
+  const cur = Math.min(page, pages);
+  const pageRows = list.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE);
+  const breachHere = inStage.filter((c) => c.sla.status === "breach").length;
+  const riskHere = inStage.filter((c) => c.sla.status === "risk").length;
+  const activeFilters = [show !== "all", pending, status, loss].filter(Boolean).length;
+  const anyFilter = activeFilters > 0 || stage || q;
+  const clearFilters = () => {
+    setStage("");
+    setPending("");
+    setStatus("");
+    setLoss("");
+    setQuery("");
+    setParam("show", "");
+  };
 
-  const countIn = (key, val) => byHandler.filter(showTest[show]).filter((c) => c[key] === val).length;
-  const stageOpts = [{ key: "all", label: "All" }, ...STAGE_ORDER.filter((s) => countIn("stage", s)).map((s) => ({ key: s, label: s, count: countIn("stage", s) }))];
-  const pendingOpts = [{ key: "all", label: "Anyone" }, ...[...new Set(claims.map((c) => c.pendingWith))].sort().filter((p) => countIn("pendingWith", p)).map((p) => ({ key: p, label: p, count: countIn("pendingWith", p) }))];
-  const showOpts = SHOW.map((s) => ({ ...s, count: byHandler.filter(showTest[s.key]).length }));
+  const stagesHere = STAGE_ORDER.filter((x) => byHandler.some((c) => c.stage === x));
+  const pendingHere = [...new Set(byHandler.map((c) => c.pendingWith))].sort();
+  const lossHere = [...new Set(byHandler.map((c) => c.lossType))].sort();
 
-  const onLeave = TEAM.filter((h) => h.status === "leave" && loads[h.userId] > 0);
+  const onLeave = TEAM.filter((h) => h.status === "leave" && loads[h.userId] > 0 && (handlerKey === "all" || handlerKey === h.userId));
   const selectedClaims = claims.filter((c) => selected.has(c.claimNo));
   const allPageSelected = pageRows.length > 0 && pageRows.every((c) => selected.has(c.claimNo));
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
   function toggle(no) {
-    setSelected((s) => {
-      const n = new Set(s);
+    setSelected((x) => {
+      const n = new Set(x);
       if (n.has(no)) n.delete(no);
       else n.add(no);
       return n;
     });
   }
   function togglePage() {
-    setSelected((s) => {
-      const n = new Set(s);
+    setSelected((x) => {
+      const n = new Set(x);
       pageRows.forEach((c) => (allPageSelected ? n.delete(c.claimNo) : n.add(c.claimNo)));
       return n;
     });
@@ -556,19 +563,20 @@ function TeamQueuePage() {
     const at = new Date().toISOString();
     const prev = moves;
     const next = { ...moves };
-    plan.forEach((p) => {
-      const c = claims.find((x) => x.claimNo === p.claimNo);
+    plan.forEach((pl) => {
+      const c = claims.find((x) => x.claimNo === pl.claimNo);
       // back to the original handler = no longer a move
-      if (p.to === c.handlerId) delete next[p.claimNo];
-      else next[p.claimNo] = { to: p.to, from: c.handlerId, at, reason };
+      if (pl.to === c.handlerId) delete next[pl.claimNo];
+      else next[pl.claimNo] = { to: pl.to, from: c.handlerId, at, reason };
     });
     setMoves(next);
     saveMoves(next);
+    window.dispatchEvent(new Event("smartclaims:manager-data"));
     auditLog("CLAIMS_REALLOCATED", { count: plan.length, plan, reason, remarks });
     setDialog(null);
     setPreview(null);
     setSelected(new Set());
-    const names = [...new Set(plan.map((p) => first(HANDLER[p.to].name)))];
+    const names = [...new Set(plan.map((pl) => first(HANDLER[pl.to].name)))];
     setToast({ text: `${plan.length} claim${plan.length > 1 ? "s" : ""} moved to ${names.join(", ")}`, undo: prev });
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 6000);
@@ -576,239 +584,305 @@ function TeamQueuePage() {
   function undo() {
     setMoves(toast.undo);
     saveMoves(toast.undo);
+    window.dispatchEvent(new Event("smartclaims:manager-data"));
     auditLog("CLAIMS_REALLOCATION_UNDONE", {});
     setToast(null);
   }
-
-  const allStats = statsFor(claims);
+  function remind(c) {
+    auditLog("HANDLER_REMINDER", { claimNo: c.claimNo, to: c.effHandler });
+    setToast({ text: `Reminder sent to ${first(HANDLER[c.effHandler].name)} · ${c.claimNo}` });
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3000);
+  }
+  // Claim 360 has full details for the claims in the demo data; the others open a quick read-only preview
+  const openClaim = (c) => (c.real ? navigate(`/od/claims/${claimSlug(c.claimNo)}`) : setPreview(c.claimNo));
+  const colSet = (v) => {
+    setColSort(v);
+    setPage(1);
+  };
 
   return (
-    <ODShell active="teamqueue" title="Team Work Queue" subtitle={`${claims.length} open claims · ${TEAM.length} handlers · worst SLA first`} onNavigateMissing={(l) => {
-      setToast({ text: `${l} comes in a later build step.` });
-      window.clearTimeout(toastTimer.current);
-      toastTimer.current = window.setTimeout(() => setToast(null), 2600);
-    }}>
-      <section className="flex flex-col rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_12px_-4px_rgba(15,23,42,0.08)] lg:h-[calc(100vh-68px)]">
-        {/* Handler strip */}
-        <div className="flex gap-1.5 overflow-x-auto border-b border-slate-100 px-2.5 py-2" role="tablist" aria-label="Filter by handler">
-          {[{ userId: "all", name: "All handlers" }, ...TEAM].map((h) => {
-            const on = handlerKey === h.userId;
-            const st = statsFor(h.userId === "all" ? claims : claims.filter((c) => c.effHandler === h.userId));
-            const leave = h.status === "leave";
-            const over = h.userId !== "all" && st.n > HANDLER_CAPACITY;
-            return (
-              <button
-                key={h.userId}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                onClick={() => setParam("handler", h.userId)}
-                className={`flex min-w-[150px] flex-1 items-center gap-2 rounded-lg border px-2 py-1 text-left ${on ? "border-teal-600 bg-teal-50/70 ring-1 ring-teal-600" : "border-slate-200 hover:bg-slate-50"}`}
-              >
-                <span className={`grid h-7 w-7 flex-none place-items-center rounded-full text-[11px] font-semibold ${h.userId === "all" ? "bg-[#0B1F3A] text-white" : leave ? "bg-slate-100 text-slate-600" : "bg-teal-100 text-teal-800"}`}>
-                  {h.userId === "all" ? <Users className="h-3.5 w-3.5" aria-hidden="true" /> : initials(h.name)}
-                </span>
-                <span className="min-w-0 flex-1 leading-tight">
-                  <span className="flex items-center gap-1 text-[12.5px] font-semibold text-slate-800">
-                    <span className="truncate">{h.userId === "all" ? "All" : first(h.name)}</span>
-                    {leave && <Plane className="h-3 w-3 flex-none text-slate-500" aria-label="On leave" />}
-                    <span
-                      className={`ml-auto flex-none rounded-full px-1.5 text-[12px] font-semibold tabular-nums ${over ? "bg-red-50 text-red-700" : on ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-700"}`}
-                      title={h.userId === "all" ? undefined : `Open claims / capacity ${HANDLER_CAPACITY}`}
-                    >
-                      {st.n}
-                      {h.userId !== "all" && <span className={on && !over ? "text-teal-100" : "text-slate-600"}>/{HANDLER_CAPACITY}</span>}
-                    </span>
-                  </span>
-                  <span className="block whitespace-nowrap text-[11px]">
-                    <span className="font-semibold text-red-700">{st.breach}</span>
-                    <span className="text-slate-500"> breached · </span>
-                    <span className="font-semibold text-amber-800">{st.risk}</span>
-                    <span className="text-slate-500"> at risk</span>
-                  </span>
-                </span>
-              </button>
-            );
-          })}
+    <ODShell
+      active="teamqueue"
+      title="Team Work Queue"
+      onNavigateMissing={(l) => {
+        setToast({ text: `${l} comes in a later build step.` });
+        window.clearTimeout(toastTimer.current);
+        toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+      }}
+    >
+      <section className="flex flex-col rounded-lg border border-slate-200 bg-white">
+        {/* Title row: handler switch on the left (no counts – load is on the dashboard), search on the right */}
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-1">
+          <span className="inline-flex flex-wrap rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Handler">
+            {[{ userId: "all", name: "All handlers" }, ...TEAM].map((h) => {
+              const on = handlerKey === h.userId;
+              const leave = h.status === "leave";
+              return (
+                <button
+                  key={h.userId}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setParam("handler", h.userId)}
+                  title={leave ? `${h.name} – ${h.leaveNote}` : h.name}
+                  className={`flex h-7 items-center gap-1 rounded-md px-3 text-[12.5px] font-semibold ${on ? "bg-white text-[#0B1F3A] shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                >
+                  {h.userId === "all" ? h.name : first(h.name)}
+                  {leave && <Plane className="h-3 w-3 text-amber-700" aria-label="on leave" />}
+                </button>
+              );
+            })}
+          </span>
+          <span className="flex items-center gap-3">
+            <span className="hidden text-[12px] text-slate-500 xl:inline">
+              Showing <b className="font-semibold text-slate-700">{list.length}</b> of {byHandler.length}
+              <span className="mx-1.5 text-slate-300">·</span>
+              Reserve <b className="font-semibold text-slate-700">{lakh(list.reduce((t, c) => t + c.reserve, 0))}</b>
+            </span>
+            <label className="flex h-8 w-[240px] items-center gap-2 rounded-lg border border-slate-300 px-2 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-600/20">
+              <Search className="h-3.5 w-3.5 flex-none text-slate-500" aria-hidden="true" />
+              <input
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Claim no, insured or vehicle no"
+                aria-label="Search claims"
+                className="h-full min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-slate-500"
+              />
+              {query && (
+                <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="text-slate-500 hover:text-slate-700">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </label>
+          </span>
         </div>
 
-        {/* On-leave banner */}
+        {/* On leave – the one thing the manager must act on here */}
         {onLeave.map((h) => {
           const mine = claims.filter((c) => c.effHandler === h.userId);
-          const due = mine.filter((c) => c.dueToday);
+          const due = mine.filter((c) => c.dueToday || c.sla.status !== "ok");
           return (
             <div key={h.userId} className="flex flex-wrap items-center gap-2 border-b border-amber-100 bg-amber-50/70 px-3 py-1.5 text-[12.5px] text-amber-900">
               <Plane className="h-4 w-4 flex-none" aria-hidden="true" />
               <span className="min-w-0 flex-1">
-                <b className="font-semibold">{h.name}</b> is on leave ({h.leaveNote.replace("On leave · ", "")}) – {mine.length} open claims, <b className="font-semibold">{due.length} due today</b>.
+                <b className="font-semibold">{h.name}</b> is on leave ({h.leaveNote.replace("On leave · ", "")}) – {due.length} claims can&apos;t wait.
               </span>
               {due.length > 0 && (
                 <button type="button" onClick={() => setDialog({ claims: due, reason: "Handler on leave" })} className="inline-flex h-7 items-center gap-1 rounded-md bg-amber-700 px-2.5 text-[12px] font-semibold text-white hover:bg-amber-800">
-                  <Shuffle className="h-3.5 w-3.5" aria-hidden="true" /> Reallocate {due.length} due today
+                  <Shuffle className="h-3.5 w-3.5" aria-hidden="true" /> Reallocate urgent
                 </button>
               )}
               <button type="button" onClick={() => setDialog({ claims: mine, reason: "Handler on leave" })} className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 text-[12px] font-semibold text-amber-900 hover:bg-amber-100">
-                Reallocate all {mine.length}
+                Reallocate all
               </button>
             </div>
           );
         })}
 
-        {/* Filters / bulk bar */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2">
-          {selected.size > 0 ? (
-            <>
-              <span className="text-[13px] font-semibold text-[#0B1F3A]">{selected.size} selected</span>
-              <span className="text-[12px] text-slate-500">reserve {lakh(selectedClaims.reduce((t, c) => t + c.reserve, 0))}</span>
-              {selected.size < list.length && (
-                <button type="button" onClick={() => setSelected(new Set(list.map((c) => c.claimNo)))} className="text-[12px] font-semibold text-teal-800 hover:underline">
-                  Select all {list.length} shown
-                </button>
-              )}
-              <span className="flex-1" />
-              <button type="button" onClick={() => setSelected(new Set())} className="h-8 rounded-lg border border-slate-300 px-3 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50">
-                Clear
+        {/* Toolbar: lifecycle chips on the left, SLA notices + Filters + Sort on the right. Ticked claims swap it for the bulk bar. */}
+        {selected.size > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-teal-50/60 px-3 py-2">
+            <span className="text-[13px] font-semibold text-[#0B1F3A]">{selected.size} selected</span>
+            <span className="text-[12px] text-slate-600">reserve {lakh(selectedClaims.reduce((t, c) => t + c.reserve, 0))}</span>
+            {selected.size < list.length && (
+              <button type="button" onClick={() => setSelected(new Set(list.map((c) => c.claimNo)))} className="text-[12px] font-semibold text-teal-800 hover:underline">
+                Select all {list.length} shown
               </button>
-              <button type="button" onClick={() => setDialog({ claims: selectedClaims })} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3 text-[12.5px] font-semibold text-white hover:bg-[#13305a]">
-                <Shuffle className="h-4 w-4" aria-hidden="true" /> Reallocate {selected.size}
-              </button>
-            </>
-          ) : (
-            <>
-              <Pill icon={ListFilter} label="Show" value={show} options={showOpts} onChange={(v) => setParam("show", v)} />
-              <Pill icon={Layers} label="Stage" value={stage} options={stageOpts} onChange={(v) => { setStage(v); setPage(0); }} />
-              <Pill icon={User} label="Pending with" value={pending} options={pendingOpts} onChange={(v) => { setPending(v); setPage(0); }} />
-              <label className="flex h-8 min-w-[200px] flex-1 items-center gap-2 rounded-full border border-slate-300 px-3 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-600/20 sm:max-w-[300px]">
-                <Search className="h-3.5 w-3.5 flex-none text-slate-500" aria-hidden="true" />
-                <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} placeholder="Claim no, insured or vehicle no" aria-label="Search claims" className="h-full min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-slate-500" />
-                {query && (
-                  <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="text-slate-500 hover:text-slate-600">
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </label>
-              <span className="flex-1" />
-              <span className="hidden text-[12px] text-slate-500 xl:inline">
-                Showing <b className="font-semibold text-slate-700">{list.length}</b> of {claims.length} · reserve {lakh(reserveShown)}
-              </span>
-              <Pill icon={ArrowUpDown} label="Sort" value={sort} options={SORTS} onChange={setSort} />
-            </>
-          )}
-        </div>
-
-        {/* Table */}
-        <div className="min-h-0 flex-1 overflow-auto">
-          <table className="w-full min-w-[960px] text-left text-[12.5px]">
-            <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="w-9 py-2 pl-3">
-                  <input type="checkbox" checked={allPageSelected} onChange={togglePage} aria-label="Select all claims on this page" className="h-4 w-4 accent-teal-700" />
-                </th>
-                <th className="py-2 pr-2 font-semibold">Claim no</th>
-                <th className="py-2 pr-2 font-semibold">Handler</th>
-                <th className="py-2 pr-2 font-semibold">Insured</th>
-                <th className="py-2 pr-2 font-semibold">Stage</th>
-                <th className="py-2 pr-2 font-semibold">Pending with</th>
-                <th className="py-2 pr-2 font-semibold">SLA</th>
-                <th className="py-2 pr-2 text-right font-semibold">Age</th>
-                <th className="py-2 pr-3 text-right font-semibold">Reserve</th>
-                <th className="py-2 pr-3 text-right font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {pageRows.map((c) => {
-                const mv = moves[c.claimNo];
-                const h = HANDLER[c.effHandler];
-                const sel = selected.has(c.claimNo);
+            )}
+            <span className="flex-1" />
+            <button type="button" onClick={() => setSelected(new Set())} className="h-8 rounded-lg border border-slate-300 bg-white px-3 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50">
+              Clear
+            </button>
+            <button type="button" onClick={() => setDialog({ claims: selectedClaims })} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0B1F3A] px-3 text-[12.5px] font-semibold text-white hover:bg-[#13305a]">
+              <Shuffle className="h-4 w-4" aria-hidden="true" /> Reallocate {selected.size}
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-slate-200 bg-slate-50/70 px-2.5 py-2 xl:flex-nowrap">
+            <div role="tablist" aria-label="Claim lifecycle" className="flex flex-wrap items-center gap-1.5 xl:flex-nowrap">
+              {[{ key: "", label: "All" }, ...stagesHere.map((x) => ({ key: x, label: CHIP_LABEL[x] || x }))].map((b) => {
+                const on = stage === b.key;
                 return (
-                  <tr key={c.claimNo} className={`${SLA_STRIPE[c.sla.status]} ${sel ? "bg-teal-50/60" : "hover:bg-slate-50"}`}>
-                    <td className="py-1.5 pl-3">
-                      <input type="checkbox" checked={sel} onChange={() => toggle(c.claimNo)} aria-label={`Select ${c.claimNo}`} className="h-4 w-4 accent-teal-700" />
-                    </td>
-                    <td className="py-1.5 pr-2">
-                      <button type="button" onClick={() => setPreview(c.claimNo)} className="font-mono text-[12px] font-semibold text-teal-800 hover:underline">
-                        {c.claimNo}
-                      </button>
-                      {c.flags.length > 0 && <span className="ml-1 rounded bg-amber-50 px-1 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">{c.flags[0]}</span>}
-                    </td>
-                    <td className="py-1.5 pr-2">
-                      <span className="flex items-center gap-1 whitespace-nowrap text-slate-800">
-                        {first(h.name)}
-                        {h.status === "leave" && <Plane className="h-3 w-3 text-slate-500" aria-label="On leave" />}
-                      </span>
-                      {mv && <span className="block whitespace-nowrap text-[11px] font-semibold text-indigo-700">Moved from {first(HANDLER[mv.from].name)}</span>}
-                    </td>
-                    <td className="max-w-[160px] truncate py-1.5 pr-2 text-slate-700" title={`${c.insured} · ${c.vehicle} · ${c.regNo}`}>
-                      {c.insured}
-                    </td>
-                    <td className="whitespace-nowrap py-1.5 pr-2 text-slate-700">
-                      <span className={`mr-1.5 inline-block h-2 w-2 rounded-full ${STAGE_DOT[c.stage]}`} aria-hidden="true" />
-                      {c.stage}
-                    </td>
-                    <td className="whitespace-nowrap py-1.5 pr-2 text-slate-600">{c.pendingWith}</td>
-                    <td className="py-1.5 pr-2">
-                      <span className="flex items-center gap-1">
-                        <SlaChip sla={c.sla} />
-                        {c.dueToday && c.sla.status !== "breach" && <span className="rounded bg-slate-100 px-1 text-[11px] font-semibold text-slate-600">Today</span>}
-                      </span>
-                    </td>
-                    <td className="py-1.5 pr-2 text-right tabular-nums text-slate-600">{c.ageDays} d</td>
-                    <td className="py-1.5 pr-3 text-right tabular-nums text-slate-800">{inr(c.reserve)}</td>
-                    <td className="py-1.5 pr-3">
-                      <span className="flex justify-end gap-0.5">
-                        <button type="button" onClick={() => setPreview(c.claimNo)} title="View claim" aria-label={`View ${c.claimNo}`} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-teal-800">
-                          <Eye className="h-4 w-4" />
-                        </button>
-                        <button type="button" onClick={() => setDialog({ claims: [c] })} title="Reallocate" aria-label={`Reallocate ${c.claimNo}`} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-teal-800">
-                          <Shuffle className="h-4 w-4" />
-                        </button>
-                      </span>
-                    </td>
-                  </tr>
+                  <button
+                    key={b.key || "all"}
+                    role="tab"
+                    type="button"
+                    aria-selected={on}
+                    onClick={() => {
+                      setStage(b.key);
+                      setPage(1);
+                    }}
+                    title={b.key || "All stages"}
+                    className={`flex h-8 flex-none items-center rounded-lg border bg-white px-2.5 text-[12.5px] font-semibold shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition ${on ? "border-teal-600 text-teal-900 ring-2 ring-teal-600/15" : "border-slate-200 text-slate-700 hover:border-slate-300"}`}
+                  >
+                    <span className="whitespace-nowrap">{b.label}</span>
+                  </button>
                 );
               })}
-              {!pageRows.length && (
-                <tr>
-                  <td colSpan={10} className="py-10 text-center text-[13px] text-slate-500">
-                    No claims match these filters.
-                  </td>
-                </tr>
+            </div>
+            <div className="ml-auto flex flex-none flex-wrap items-center gap-2 xl:flex-nowrap">
+              {anyFilter && (
+                <button type="button" onClick={clearFilters} className="flex h-8 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold text-teal-700 hover:bg-teal-50">
+                  <FilterX className="h-3.5 w-3.5" aria-hidden="true" /> Clear all
+                </button>
               )}
-            </tbody>
-          </table>
-        </div>
+              {!breachHere && !riskHere ? (
+                <span className="flex h-8 items-center gap-1.5 rounded-full bg-emerald-50 px-3 text-[12px] font-semibold text-emerald-800">
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> All on track
+                </span>
+              ) : (
+                <span className="flex items-center gap-1.5">
+                  {breachHere > 0 && (
+                    <button
+                      type="button"
+                      aria-pressed={show === "breach"}
+                      onClick={() => setParam("show", show === "breach" ? "" : "breach")}
+                      title="Show only SLA breached"
+                      className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ring-1 ring-inset ${show === "breach" ? "bg-red-700 text-white ring-red-700" : "bg-red-50 text-red-800 ring-red-200 hover:ring-red-400"}`}
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {breachHere} breached
+                    </button>
+                  )}
+                  {riskHere > 0 && (
+                    <button
+                      type="button"
+                      aria-pressed={show === "risk"}
+                      onClick={() => setParam("show", show === "risk" ? "" : "risk")}
+                      title="Show only at risk"
+                      className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ring-1 ring-inset ${show === "risk" ? "bg-amber-700 text-white ring-amber-700" : "bg-amber-50 text-amber-900 ring-amber-200 hover:ring-amber-400"}`}
+                    >
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {riskHere} at risk
+                    </button>
+                  )}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setFiltersOpen((v) => !v)}
+                aria-expanded={filtersOpen}
+                aria-controls="tq-filters"
+                aria-label={`Filters${activeFilters ? ` (${activeFilters} applied)` : ""}`}
+                className={`flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[12.5px] font-semibold ${filtersOpen || activeFilters ? "border-teal-600 bg-teal-50 text-teal-900" : "border-slate-300 bg-white text-slate-800 hover:border-slate-400"}`}
+              >
+                <ListFilter className="h-4 w-4" aria-hidden="true" /> Filters
+              </button>
+              <SortMenu
+                value={sort}
+                onChange={(v) => {
+                  setSort(v);
+                  setColSort({ key: "", dir: "" });
+                  setPage(1);
+                }}
+                options={SORTS}
+              />
+              <ColumnsMenu columns={TQ_COLS} hidden={hiddenCols} onChange={setHiddenCols} />
+            </div>
+          </div>
+        )}
 
-        {/* Footer */}
-        <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-3 py-1.5 text-[12px] text-slate-500">
-          <span>
-            {list.length ? `${pageNo * PAGE_SIZE + 1}–${Math.min(list.length, (pageNo + 1) * PAGE_SIZE)} of ${list.length}` : "0 claims"} · team {allStats.breach} breached · {allStats.risk} at risk · {allStats.due} due today
-          </span>
-          <span className="flex items-center gap-1">
-            <button type="button" disabled={pageNo === 0} onClick={() => setPage(pageNo - 1)} aria-label="Previous page" className="grid h-7 w-7 place-items-center rounded-md hover:bg-slate-100 disabled:opacity-40">
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="tabular-nums">
-              {pageNo + 1} / {pages}
-            </span>
-            <button type="button" disabled={pageNo >= pages - 1} onClick={() => setPage(pageNo + 1)} aria-label="Next page" className="grid h-7 w-7 place-items-center rounded-md hover:bg-slate-100 disabled:opacity-40">
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </span>
-        </div>
+        {/* Filter row – opens under the toolbar from the Filters button */}
+        {filtersOpen && selected.size === 0 && (
+          <div id="tq-filters" className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white px-2.5 py-2">
+            <FilterPill label="Show" icon={Eye} value={show === "all" ? "" : show} onChange={(v) => setParam("show", v)} options={SHOW.filter((x) => x.key !== "all")} allLabel="All open" />
+            <FilterPill label="Status" icon={CircleDot} value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={WORK_STATUSES} allLabel="All" />
+            <FilterPill label="Pending with" icon={User} value={pending} onChange={(v) => { setPending(v); setPage(1); }} options={pendingHere} allLabel="Anyone" />
+            <FilterPill label="Loss type" icon={Car} value={loss} onChange={(v) => { setLoss(v); setPage(1); }} options={lossHere} allLabel="All" />
+          </div>
+        )}
+
+        {/* Table – the My Work Queue table (one value per column, claim no and Actions fixed), plus Handler */}
+        <QueueTable
+          lead={{
+            w: 40,
+            head: <input type="checkbox" checked={allPageSelected} onChange={togglePage} aria-label="Select all claims on this page" className="h-4 w-4 accent-teal-700" />,
+            cell: (c) => <input type="checkbox" checked={selected.has(c.claimNo)} onChange={() => toggle(c.claimNo)} aria-label={`Select ${c.claimNo}`} className="h-4 w-4 accent-teal-700" />,
+          }}
+          columns={TQ_COLS.filter((c) => c.fixed || !hiddenCols.includes(c.key))}
+          rows={pageRows}
+          rowKey={(c) => c.claimNo}
+          stripe={(c) => c.sla.status}
+          breached={(c) => c.sla.status === "breach"}
+          colSort={colSort}
+          setColSort={colSet}
+          cell={(key, c) => {
+            const h = HANDLER[c.effHandler];
+            const mv = moves[c.claimNo];
+            switch (key) {
+              case "claim":
+                return (
+                  <span className="flex items-center gap-1">
+                    <span className="font-mono font-semibold text-teal-800">{c.claimNo}</span>
+                    {c.flags.map((f) => (
+                      <FlagDot key={f} text={f} />
+                    ))}
+                  </span>
+                );
+              case "vehicle":
+                return c.regNo;
+              case "insured":
+                return <span title={c.insured}>{c.insured}</span>;
+              case "handler":
+                return (
+                  <span className="flex items-center gap-1" title={mv ? `Moved from ${HANDLER[mv.from].name}` : h.name}>
+                    {first(h.name)}
+                    {h.status === "leave" && <Plane className="h-3 w-3 flex-none text-amber-700" aria-label="on leave" />}
+                    {mv && <span className="rounded bg-indigo-50 px-1 text-[10.5px] font-bold leading-4 text-indigo-700">Moved</span>}
+                  </span>
+                );
+              case "stage":
+                return <StageDot color={STAGE_DOT[c.stage]}>{c.stage}</StageDot>;
+              case "status":
+                return <StatusChip label={c.status} />;
+              case "sla":
+                return <SlaTime sla={c.sla} />;
+              case "due":
+                return <DueChip due={dueInfo(c)} />;
+              case "regd":
+                return fmtDay(regDateOf(c));
+              case "age":
+                return `${c.ageDays} d`;
+              case "reserve":
+                return inr(c.reserve);
+              case "pending":
+                return <span title={c.pendingWith}>{c.pendingWith}</span>;
+              case "next":
+                return <span title={c.nextAction}>{c.nextAction}</span>;
+              default:
+                return null;
+            }
+          }}
+          actions={(c) => (
+            <>
+              <button type="button" onClick={() => openClaim(c)} title="View claim" aria-label={`View ${c.claimNo}`} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 transition hover:bg-sky-50 hover:text-sky-700">
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button type="button" onClick={() => setDialog({ claims: [c] })} title="Reallocate" aria-label={`Reallocate ${c.claimNo}`} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 transition hover:bg-teal-50 hover:text-teal-700">
+                <Shuffle className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <RowMenu
+                label={c.claimNo}
+                items={[
+                  { label: "Quick view", Icon: PanelRight, note: "Key facts without leaving the queue", onClick: () => setPreview(c.claimNo) },
+                  { label: `Send reminder to ${first(HANDLER[c.effHandler].name)}`, Icon: BellRing, note: "Notification on the handler's queue", onClick: () => remind(c) },
+                  { label: "Copy claim number", Icon: Copy, onClick: () => { try { navigator.clipboard?.writeText(c.claimNo); } catch { /* ignore */ } setToast({ text: `${c.claimNo} copied` }); } },
+                ]}
+              />
+            </>
+          )}
+        />
+
+        <Pager total={list.length} page={cur} onPage={setPage} />
       </section>
 
-      {preview && (() => {
-        const c = claims.find((x) => x.claimNo === preview);
-        return (
-          <Preview
-            c={c}
-            move={moves[c.claimNo]}
-            onClose={() => setPreview(null)}
-            onReallocate={() => setDialog({ claims: [c] })}
-            onOpen={() => navigate(`/od/claims/${claimSlug(c.claimNo)}`)}
-          />
-        );
-      })()}
+      {preview &&
+        (() => {
+          const c = claims.find((x) => x.claimNo === preview);
+          return <Preview c={c} move={moves[c.claimNo]} onClose={() => setPreview(null)} onReallocate={() => setDialog({ claims: [c] })} onOpen={() => navigate(`/od/claims/${claimSlug(c.claimNo)}`)} />;
+        })()}
 
       {dialog && <ReallocateDialog claims={dialog.claims} loads={loads} defaultReason={dialog.reason} onCancel={() => setDialog(null)} onConfirm={confirmMove} />}
 
