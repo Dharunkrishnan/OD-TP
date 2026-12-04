@@ -23,7 +23,20 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeft,
-  ArrowUpDown,
+  Calculator,
+  CalendarClock,
+  Car,
+  FileText,
+  FolderOpen,
+  Hash,
+  ListChecks,
+  MapPin,
+  MessageSquareText,
+  ShieldCheck,
+  Tag as TagIcon,
+  UserRound,
+  Wallet,
+  Wrench,
   ChevronLeft,
   ChevronRight,
   FilePen,
@@ -45,7 +58,7 @@ import {
 } from "lucide-react";
 import ODShell from "../../components/layout/ODShell";
 import { auditLog, useAuth, getRole } from "../../auth";
-import { claimSlug, claimFromSlug } from "../../data/odClaimDetail";
+import { claimSlug, claimFromSlug, getClaimDetail } from "../../data/odClaimDetail";
 import {
   APPROVAL_LIST,
   MANAGER_AUTHORITY,
@@ -60,6 +73,7 @@ import {
 import { KEYS, readStore, saveStore } from "../../data/odManagerData";
 import { listHandlerRequests, decideHandlerRequest, REQUEST_KIND } from "../../data/handlerRequests";
 import HandlerRequestDetail from "../../components/HandlerRequestDetail";
+import { SortMenu, SortHeader, ariaSort, sortRows } from "../../components/SortControls";
 
 
 /* ---------------- helpers ---------------- */
@@ -116,18 +130,6 @@ function Chip({ tone = "bg-slate-100 text-slate-700 ring-slate-200", children, t
     <span title={title} className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-px text-[11px] font-semibold ring-1 ring-inset ${tone}`}>
       {children}
     </span>
-  );
-}
-
-function WaitChip({ c }) {
-  const near = !c.overSla && c.waitingHours > APPROVAL_SLA_HOURS - 12;
-  const tone = c.overSla ? "bg-red-50 text-red-700 ring-red-200" : near ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-slate-50 text-slate-600 ring-slate-200";
-  return (
-    <Chip tone={tone} title={`Approval SLA ${APPROVAL_SLA_HOURS / 24} days`}>
-      {c.overSla ? <AlertTriangle className="h-3 w-3" aria-hidden="true" /> : <Clock className="h-3 w-3" aria-hidden="true" />}
-      {waitLabel(c.waitingHours)}
-      {c.overSla ? " · over SLA" : " waiting"}
-    </Chip>
   );
 }
 
@@ -488,10 +490,20 @@ function NotForRole() {
 }
 
 const PAGE_ROWS = 9;
+// Sort menu – same control as My Work Queue; Recommended and TAT / SLA headings also sort
 const SORTS = [
+  { key: "priority", label: "Priority" },
   { key: "oldest", label: "Oldest first" },
+  { key: "newest", label: "Newest first" },
   { key: "amount", label: "Highest amount" },
 ];
+const SLA_RANK = { over: 0, near: 1, ok: 2 };
+const SORT_FN = {
+  priority: (x, y) => SLA_RANK[slaState(x)] - SLA_RANK[slaState(y)] || y.waitingHours - x.waitingHours,
+  oldest: (x, y) => y.waitingHours - x.waitingHours,
+  newest: (x, y) => x.waitingHours - y.waitingHours,
+  amount: (x, y) => y.amount - x.amount,
+};
 const SLA_STRIPE = { over: "shadow-[inset_3px_0_0_#dc2626]", near: "shadow-[inset_3px_0_0_#f59e0b]", ok: "shadow-[inset_3px_0_0_#10b981]" };
 const slaState = (c) => (c.overSla ? "over" : c.waitingHours > APPROVAL_SLA_HOURS - 12 ? "near" : "ok");
 const fmtShort = (iso) => (iso ? new Date(iso.length > 10 ? iso : iso + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "–");
@@ -525,7 +537,8 @@ function ApprovalsPage() {
   const [show, setShow] = useState("all");
   const [handler, setHandler] = useState("");
   const [loss, setLoss] = useState("");
-  const [sort, setSort] = useState("oldest");
+  const [sort, setSort] = useState("priority");
+  const [colSort, setColSort] = useState({ key: "", dir: "" }); // heading sort; overrides the Sort menu while set
   const [query, setQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -555,10 +568,14 @@ function ApprovalsPage() {
   const match = (c) => (!q || [c.claimNo, c.insured, c.handler, c.regNo, c.vehicle].some((v) => v.toLowerCase().includes(q))) && (!handler || c.handler === handler) && (!loss || c.lossType === loss);
   const base = (tab === "decided" ? decided : pending).filter(match);
   const showTest = (FILTERS.find((f) => f.key === show) || FILTERS[0]).test;
+  const numOf = {
+    amount: (c) => decisions[c.claimNo]?.amount ?? c.amount,
+    tat: (c) => (tab === "decided" ? decisions[c.claimNo]?.at || "" : APPROVAL_SLA_HOURS - c.waitingHours),
+  };
   const list = useMemo(
-    () => (tab === "decided" ? base : base.filter(showTest).sort((x, y) => (sort === "amount" ? y.amount - x.amount : y.waitingHours - x.waitingHours))),
+    () => sortRows(tab === "decided" ? base : base.filter(showTest), colSort, numOf, tab === "decided" ? null : SORT_FN[sort]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tab, show, sort, q, handler, loss, decisions]
+    [tab, show, sort, colSort, q, handler, loss, decisions]
   );
   const reqList = reqs.filter((r) => !q || [r.claimNo, r.insured, r.handler].some((v) => v.toLowerCase().includes(q)));
   const rowsAll = tab === "requests" ? reqList : list;
@@ -626,7 +643,7 @@ function ApprovalsPage() {
   /* ---------------- one approval / one request – opened from the eye or edit icon ---------------- */
   if (selected)
     return shell(
-      <div className="flex flex-col lg:h-[calc(100vh-68px)]">
+      <div>
         <Detail
           key={selected.claimNo}
           c={selected}
@@ -723,17 +740,7 @@ function ApprovalsPage() {
             >
               <ListFilter className="h-4 w-4" aria-hidden="true" /> Filters
             </button>
-            <label className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white pl-2.5 pr-1 text-[12.5px] font-semibold text-slate-800">
-              <ArrowUpDown className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              <span className="sr-only">Sort</span>
-              <select value={sort} onChange={(e) => setSort(e.target.value)} className="h-full bg-transparent pr-1 text-[12.5px] font-semibold outline-none">
-                {SORTS.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SortMenu value={sort} onChange={(v) => { setSort(v); setColSort({ key: "", dir: "" }); setPage(1); }} options={SORTS} />
           </div>
         </div>
       )}
@@ -806,9 +813,13 @@ function ApprovalsPage() {
                 <th scope="col" className={TH}>Insured &amp; vehicle</th>
                 <th scope="col" className={`${TH} w-[11%]`}>Handler</th>
                 <th scope="col" className={`${TH} w-[12%]`}>Loss type</th>
-                <th scope="col" className={`${TH} w-[11%] text-right`}>Recommended</th>
+                <th scope="col" aria-sort={ariaSort(colSort, "amount")} className={`${TH} w-[11%] text-right`}>
+                  <SortHeader label="Recommended" k="amount" colSort={colSort} setColSort={(v) => { setColSort(v); setPage(1); }} right />
+                </th>
                 <th scope="col" className={`${TH} w-[15%]`}>Status</th>
-                <th scope="col" className={`${TH} w-[10%]`}>{tab === "decided" ? "Decided on" : "TAT / SLA"}</th>
+                <th scope="col" aria-sort={ariaSort(colSort, "tat")} className={`${TH} w-[10%]`} title={tab === "decided" ? undefined : "Time left against the approval SLA – minus means breached"}>
+                  <SortHeader label={tab === "decided" ? "Decided on" : "TAT / SLA"} k="tat" colSort={colSort} setColSort={(v) => { setColSort(v); setPage(1); }} />
+                </th>
                 <th scope="col" className={`${TH} w-[80px] text-center`}>Actions</th>
               </tr>
             </thead>
@@ -902,119 +913,141 @@ function ApprovalsPage() {
   );
 }
 
+// header strip column – same as Claim 360: small label, then one or two lines, split by a thin rule
+function HeadCol({ label, children, className = "" }) {
+  return (
+    <div className={`min-w-0 border-slate-200 sm:border-l sm:px-4 ${className}`}>
+      <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
+      <div className="mt-1 text-[13px] leading-5 text-slate-800">{children}</div>
+    </div>
+  );
+}
+
+// tabs – underline with icons, as in Claim 360
+const APPR_TABS = [
+  { key: "assessment", label: "Assessment", icon: Calculator },
+  { key: "checks", label: "Approval checks", icon: ListChecks },
+  { key: "docs", label: "Documents", icon: FolderOpen },
+  { key: "note", label: "Handler's recommendation", icon: MessageSquareText },
+];
+const INFO_TONE = { sky: "bg-sky-50 text-sky-700", teal: "bg-teal-50 text-teal-700", amber: "bg-amber-50 text-amber-700" };
+
+/* ---------------- One approval – laid out like the handler's Claim 360 ----------------
+   header strip (claim · policy · cover · loss / survey · recommended · status card)
+   → "Claim information" bar with the decision buttons on the right
+   → tabs (Assessment · Approval checks · Documents · Handler's recommendation) with the approval TAT on the right */
 function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, onUndo }) {
   const inForce = c.lossDate >= c.policyFrom && c.lossDate <= c.policyTo;
   const docsOk = c.docs.filter((d) => d.ok).length;
   const variance = c.basis === "partial" ? Math.round(((c.assessment.assessed - c.assessment.estimate) / c.assessment.estimate) * 100) : null;
   const headroom = MANAGER_AUTHORITY - c.amount;
   const [infoOpen, setInfoOpen] = useState(false);
-  const figs = [
-    { label: "Recommended – net payable", value: inr(c.amount), sub: c.basis === "ctl" ? "Total loss settlement" : `Assessed ${inr(c.assessment.assessed)}`, tone: "text-[#0B1F3A]" },
-    { label: "Reserve", value: inr(c.reserve), sub: c.reserveShort ? `Short by ${inr(c.amount - c.reserve)}` : "Adequate", subTone: c.reserveShort ? "font-semibold text-amber-700" : "text-emerald-700" },
-    { label: "My authority", value: lakh(MANAGER_AUTHORITY), sub: c.aboveLimit ? `Above by ${inr(-headroom)} – refer up` : `${lakh(headroom)} to spare`, subTone: c.aboveLimit ? "font-semibold text-indigo-700" : "text-emerald-700" },
-    { label: "IDV", value: inr(c.idv), sub: `NCB ${c.ncb}%${c.addons.length ? ` · ${c.addons.join(", ")}` : ""}` },
+  const [tab, setTab] = useState("assessment");
+  const st = slaState(c);
+  const tatTone = { over: "text-red-700", near: "text-amber-700", ok: "text-emerald-700" }[st];
+  const left = APPROVAL_SLA_HOURS - c.waitingHours;
+  const issues = (inForce ? 0 : 1) + (c.aboveLimit ? 1 : 0) + (c.docsPending.length ? 1 : 0) + (c.reserveShort ? 1 : 0) + c.flags.filter((f) => f.tone === "red" || f.tone === "amber").length;
+
+  const INFO = [
+    { icon: Hash, tone: "sky", label: "Claim number", value: c.claimNo, mono: true },
+    { icon: Hash, tone: "sky", label: "Policy number", value: c.policyNo, mono: true },
+    { icon: CalendarClock, tone: "sky", label: "Policy period", value: `${fmtDate(c.policyFrom)} – ${fmtDate(c.policyTo)}` },
+    { icon: Car, tone: "teal", label: "Vehicle number", value: c.regNo, mono: true },
+    { icon: Car, tone: "teal", label: "Make / model", value: c.vehicle },
+    { icon: Car, tone: "teal", label: "Vehicle age", value: c.vehicleAge ? `${c.vehicleAge}${c.cc ? ` · ${c.cc} cc` : ""}` : "–" },
+    { icon: TagIcon, tone: "teal", label: "Loss type", value: c.lossType },
+    { icon: MapPin, tone: "amber", label: "Place of loss", value: c.lossPlace },
+    { icon: CalendarClock, tone: "amber", label: "Date of loss", value: fmtDate(c.lossDate) },
+    { icon: Info, tone: "amber", label: "Cause", value: c.cause },
+    { icon: Wrench, tone: "teal", label: "Garage", value: c.garage },
+    { icon: UserRound, tone: "teal", label: "Surveyor", value: `${c.surveyor} · ${fmtDate(c.surveyDate)}` },
+    { icon: ShieldCheck, tone: "amber", label: "IDV", value: inr(c.idv) },
+    { icon: ShieldCheck, tone: "amber", label: "NCB", value: `${c.ncb}%` },
+    { icon: FileText, tone: "amber", label: "Add-ons", value: c.addons.length ? c.addons.join(", ") : "None" },
+    { icon: UserRound, tone: "sky", label: "Handler", value: c.handler },
+    { icon: Clock, tone: "sky", label: "Sent for approval", value: `${waitLabel(c.waitingHours)} ago` },
+    { icon: Wallet, tone: "sky", label: "Reserve", value: inr(c.reserve) },
   ];
-  const info = [
-    ["Loss date", fmtDate(c.lossDate)],
-    ["Place", c.lossPlace],
-    ["Cause", c.cause],
-    ["Garage", c.garage],
-    ["Policy", <span key="p" className="font-mono">{c.policyNo}</span>],
-    ["Sent by", `${c.handler} · ${waitLabel(c.waitingHours)} ago`],
-  ];
+
+  const statusLabel = decision ? OUTCOME[decision.outcome].label : c.aboveLimit ? "Refer up" : "Awaiting decision";
+  const statusTone = decision ? OUTCOME[decision.outcome].text : c.aboveLimit ? "text-indigo-700" : st === "over" ? "text-red-700" : "text-sky-700";
+  const statusCard = decision ? "border-slate-200 bg-slate-50" : st === "over" ? "border-red-200 bg-red-50" : c.aboveLimit ? "border-indigo-200 bg-indigo-50/70" : "border-amber-200 bg-amber-50/70";
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-slate-200 bg-slate-50">
-      {/* Header – claim, loss type, waiting time */}
-      <div className="rounded-t-lg border-b border-slate-200 bg-white px-4 py-2">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <button type="button" onClick={onBack} className="-ml-1 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[12px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900" title="Back to Approvals">
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Approvals
-          </button>
-          <span className="h-4 w-px bg-slate-200" aria-hidden="true" />
-          <h2 className="font-mono text-[14px] font-semibold text-[#0B1F3A]">{c.claimNo}</h2>
-          <Chip>{c.lossType}</Chip>
-          {!decision && <WaitChip c={c} />}
-          {c.aboveLimit && !decision && <Chip tone="bg-indigo-50 text-indigo-800 ring-indigo-200">Above my limit</Chip>}
-          <button type="button" onClick={onOpenClaim} className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-semibold text-teal-800 hover:bg-teal-50" title="Open the full claim (Claim 360)">
-            <Eye className="h-3.5 w-3.5" aria-hidden="true" /> Open claim
-          </button>
-        </div>
-        <p className="truncate text-[12px] text-slate-600">
-          {c.insured} · {c.vehicle} · <span className="font-mono">{c.regNo}</span> · {c.handler}
-        </p>
-      </div>
-
-      {/* Decision figures – one strip, like the Claim 360 header */}
-      <dl className="grid grid-cols-2 divide-slate-200 border-b border-slate-200 bg-white sm:grid-cols-4 sm:divide-x">
-        {figs.map((f) => (
-          <div key={f.label} className="min-w-0 px-4 py-1.5">
-            <dt className="truncate text-[11.5px] font-medium text-slate-500">{f.label}</dt>
-            <dd className={`truncate text-[15px] font-semibold leading-tight tabular-nums ${f.tone || "text-slate-900"}`}>{f.value}</dd>
-            <dd className={`truncate text-[11.5px] ${f.subTone || "text-slate-500"}`}>{f.sub}</dd>
+    <div className="flex flex-col gap-2">
+      {/* ---------------- Claim header strip ---------------- */}
+      <section className="rounded-lg border border-slate-200 bg-white">
+        <div className="grid grid-cols-1 items-start gap-y-3 px-4 py-2.5 sm:grid-cols-2 lg:grid-cols-[minmax(220px,0.9fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto_auto]">
+          <div className="min-w-0 pr-4">
+            <p className="flex items-center gap-1.5">
+              <button type="button" onClick={onBack} aria-label="Back to Approvals" title="Back to Approvals" className="-ml-1.5 grid h-7 w-7 flex-none place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900">
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <span className="whitespace-nowrap text-[16px] font-bold leading-6 tracking-wide text-[#0B1F3A] tabular-nums">{c.claimNo}</span>
+            </p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-2">
+              <span className="text-[14px] font-semibold text-slate-900">{c.insured}</span>
+              <span className="rounded-md border border-teal-600/40 bg-teal-50 px-1.5 text-[11.5px] font-semibold leading-5 text-teal-800">{c.lossType}</span>
+            </p>
+            <p className="mt-0.5 truncate text-[12px] text-slate-600" title={`${c.regNo} · ${c.vehicle}`}>
+              <span className="font-mono font-semibold text-slate-800">{c.regNo}</span> · {c.vehicle}
+            </p>
           </div>
-        ))}
-      </dl>
-
-      {/* Claim information – closed by default, opens a brief summary */}
-      <div className="border-b border-slate-200 bg-white">
-        <button type="button" onClick={() => setInfoOpen((o) => !o)} aria-expanded={infoOpen} className="flex w-full items-center gap-1.5 px-4 py-1.5 text-[12.5px] font-semibold text-[#0B1F3A] hover:bg-slate-50">
-          <ChevronDown className={`h-4 w-4 transition-transform ${infoOpen ? "" : "-rotate-90"}`} aria-hidden="true" />
-          Claim information
-        </button>
-        {infoOpen && (
-          <dl className="grid grid-cols-1 gap-x-6 gap-y-1 px-4 pb-2.5 text-[12px] sm:grid-cols-3">
-            {info.map(([k, v]) => (
-              <div key={k} className="grid min-w-0 grid-cols-[96px_minmax(0,1fr)] gap-2">
-                <dt className="text-slate-500">{k}</dt>
-                <dd className="truncate text-slate-800" title={typeof v === "string" ? v : undefined}>
-                  {v}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </div>
-
-      {/* Body – what the decision rests on */}
-      <div className="grid min-h-0 flex-1 gap-2 overflow-y-auto p-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
-        <Section title={c.basis === "ctl" ? "Total loss settlement" : "Assessment"} right={<span className="truncate text-[12px] text-slate-500">{c.surveyor} · {fmtDate(c.surveyDate)}</span>}>
-          {c.basis === "ctl" ? <CtlAssessment c={c} /> : <PartialAssessment c={c} />}
-        </Section>
-
-        <div className="min-w-0 space-y-2">
-          <Section title="Approval checks">
-            <ul className="py-1">
-              <CheckRow state={inForce ? "ok" : "bad"} sub={`${fmtDate(c.policyFrom)} – ${fmtDate(c.policyTo)}`}>
-                Policy in force on the loss date
-              </CheckRow>
-              <CheckRow state={c.aboveLimit ? "bad" : "ok"}>{c.aboveLimit ? `Above my authority of ${lakh(MANAGER_AUTHORITY)}` : "Within my authority"}</CheckRow>
-              <CheckRow state={c.docsPending.length ? "warn" : "ok"} sub={c.docsPending.length ? `Pending: ${c.docsPending.join(", ")}` : null}>
-                Documents {docsOk} of {c.docs.length} received
-              </CheckRow>
-              <CheckRow state={c.reserveShort ? "warn" : "ok"}>{c.reserveShort ? "Reserve is below the recommended amount" : "Reserve covers the recommended amount"}</CheckRow>
-              {variance !== null && (
-                <CheckRow state="info">
-                  Assessed {variance === 0 ? "equal to" : `${Math.abs(variance)}% ${variance < 0 ? "below" : "above"}`} the garage estimate
-                </CheckRow>
+          <HeadCol label="Policy number">
+            <p className="truncate font-mono text-[12.5px] font-semibold text-slate-900" title={c.policyNo}>
+              {c.policyNo}
+            </p>
+            <p className="mt-0.5 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-[12px] text-slate-600">
+              <span className={`flex-none rounded px-1.5 text-[11px] font-bold uppercase leading-[18px] ring-1 ring-inset ${inForce ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-red-50 text-red-700 ring-red-200"}`}>{inForce ? "In force" : "Not in force"}</span>
+              <span className="truncate">Private Car Package · Comp.</span>
+            </p>
+          </HeadCol>
+          <HeadCol label="Cover">
+            <p className="truncate font-semibold text-slate-900">
+              IDV {inr(c.idv)} <span className="font-normal text-slate-400">•</span> NCB {c.ncb}%
+            </p>
+            <p className="truncate text-[12px] text-slate-600" title={c.addons.length ? `Add-ons: ${c.addons.join(", ")}` : "No add-ons"}>
+              {c.addons.length ? `${c.addons[0]}${c.addons.length > 1 ? ` +${c.addons.length - 1} add-ons` : ""}` : "No add-ons"} · <span className="whitespace-nowrap">till {fmtDate(c.policyTo)}</span>
+            </p>
+          </HeadCol>
+          <HeadCol label="Loss / survey" className="flex-none">
+            <p className="grid grid-cols-[auto_auto] gap-x-2 whitespace-nowrap text-[12.5px]">
+              <span className="text-slate-500">DOL</span>
+              <span className="font-semibold tabular-nums text-slate-900">{fmtDate(c.lossDate)}</span>
+              <span className="text-slate-500">DOS</span>
+              <span className="font-semibold tabular-nums text-slate-900">{fmtDate(c.surveyDate)}</span>
+            </p>
+          </HeadCol>
+          <HeadCol label="Recommended" className="flex-none">
+            <p className="text-[15px] font-bold tabular-nums text-[#0B1F3A]">{inr(decision?.amount ?? c.amount)}</p>
+            <p className="whitespace-nowrap text-[12px] text-slate-600">{c.basis === "ctl" ? "Total loss settlement" : `Assessed ${inr(c.assessment.assessed)}`}</p>
+            <p className={`whitespace-nowrap text-[12px] ${c.reserveShort ? "font-semibold text-amber-700" : "text-slate-600"}`}>Reserve {inr(c.reserve)}</p>
+          </HeadCol>
+          {/* Status card – where the approval stands, on its own beside the amount */}
+          <div className="flex-none self-stretch sm:pl-4">
+            <div className={`flex h-full min-w-[150px] flex-col justify-center gap-0.5 rounded-lg border px-3 py-2 ${statusCard}`}>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">Status</p>
+              <p className="whitespace-nowrap text-[13.5px] font-bold leading-5 text-slate-900">Approval</p>
+              <p className={`whitespace-nowrap text-[12px] font-semibold ${statusTone}`}>{statusLabel}</p>
+              {!decision && (
+                <p className="whitespace-nowrap text-[11.5px] text-slate-600" title={c.aboveLimit ? `Above my ${lakh(MANAGER_AUTHORITY)} authority by ${inr(-headroom)}` : `${lakh(headroom)} within my authority`}>
+                  {c.aboveLimit ? `My limit ${lakh(MANAGER_AUTHORITY)}` : `Within my ${lakh(MANAGER_AUTHORITY)} limit`}
+                </p>
               )}
-              {c.basis === "ctl" && <CheckRow state="ok">Repair estimate {c.assessment.repairPct}% of IDV – total loss criteria met</CheckRow>}
-              {c.covered && <CheckRow state="ok">{c.covered}</CheckRow>}
-              {c.flags.map((f) => (
-                <CheckRow key={f.text} state={f.tone === "red" ? "bad" : f.tone === "amber" ? "warn" : "info"}>
-                  {f.text}
-                </CheckRow>
-              ))}
-            </ul>
-          </Section>
-          <Section title="Handler's recommendation">
-            <p className="px-3 py-2 text-[12.5px] leading-relaxed text-slate-700">{c.handlerNote}</p>
-          </Section>
+            </div>
+          </div>
         </div>
-      </div>
 
-      {/* Action bar */}
-      <div className="flex flex-wrap items-center gap-2 rounded-b-lg border-t border-slate-200 bg-white px-3 py-2">
+        {/* Bar under the header: Claim information toggle on the left, the manager's decision on the right */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-slate-100 bg-slate-50/70 px-3 py-1.5 text-[12.5px] leading-5">
+          <button type="button" onClick={() => setInfoOpen((v) => !v)} aria-expanded={infoOpen} aria-controls="appr-info" className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold text-[#0B1F3A] hover:bg-white">
+            <Info className="h-4 w-4 text-teal-700" aria-hidden="true" />
+            Claim information
+            <ChevronDown className={`h-4 w-4 text-slate-500 transition ${infoOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+          </button>
+          {!decision && c.aboveLimit && <span className="truncate text-[12px] text-indigo-800">Above my authority – approve or repudiate is for the {ZONAL_HEAD.role}.</span>}
+          {!decision && readOnly && <span className="truncate text-[12px] text-slate-500">View only</span>}
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
         {decision ? (
           <>
             <Chip tone={OUTCOME[decision.outcome].tone}>
@@ -1025,7 +1058,7 @@ function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, 
               {OUTCOME[decision.outcome].label}
               {decision.amount ? ` · ${inr(decision.amount)}` : ""}
             </Chip>
-            <span className="min-w-0 flex-1 truncate text-[12px] text-slate-600" title={[decision.reason, decision.remarks].filter(Boolean).join(" – ")}>
+            <span className="max-w-[360px] truncate text-[12px] text-slate-600" title={[decision.reason, decision.remarks].filter(Boolean).join(" – ")}>
               {fmtTime(decision.at)}
               {decision.reason ? ` · ${decision.reason}` : ""}
               {decision.remarks ? ` · “${decision.remarks}”` : ""}
@@ -1036,16 +1069,12 @@ function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, 
           </>
         ) : readOnly ? (
           <>
-            <p className="min-w-0 flex-1 truncate text-[12px] text-slate-500">Read only – open in decide mode to approve, query or repudiate.</p>
             <button type="button" onClick={onEdit} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-teal-700 px-3 text-[12.5px] font-semibold text-white hover:bg-teal-800">
               <FilePen className="h-4 w-4" aria-hidden="true" /> Decide
             </button>
           </>
         ) : (
           <>
-            <p className="min-w-0 flex-1 truncate text-[12px] text-slate-500">
-              {c.aboveLimit ? `Above ${lakh(MANAGER_AUTHORITY)} – approve or repudiate is for the ${ZONAL_HEAD.role}.` : "Every decision is saved in the claim's audit trail."}
-            </p>
             <button
               type="button"
               onClick={() => onDecide("query")}
@@ -1088,7 +1117,123 @@ function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, 
             )}
           </>
         )}
-      </div>
-    </section>
+          </div>
+        </div>
+        {infoOpen && (
+          <dl id="appr-info" className="grid grid-cols-1 gap-x-6 border-t border-slate-100 px-4 py-2 md:grid-cols-2 xl:grid-cols-3">
+            {INFO.map((it) => {
+              const I = it.icon;
+              return (
+                <div key={it.label} className="grid grid-cols-[22px_118px_minmax(0,1fr)] items-center gap-x-2 py-[3px]">
+                  <span className={`grid h-[22px] w-[22px] place-items-center rounded-full ${INFO_TONE[it.tone]}`} aria-hidden="true">
+                    <I className="h-3 w-3" />
+                  </span>
+                  <dt className="text-[12px] text-slate-500">{it.label}</dt>
+                  <dd className={`truncate text-[12.5px] text-slate-800 ${it.mono ? "font-mono text-[12px]" : ""}`} title={it.value || undefined}>
+                    {it.value || "–"}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        )}
+      </section>
+
+      {/* ---------------- Tabs + approval TAT ---------------- */}
+      <section className="rounded-lg border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-slate-200 pl-2 pr-2">
+          <div role="tablist" aria-label="Approval sections" className="flex flex-wrap">
+            {APPR_TABS.map((t) => {
+              const TabIcon = t.icon;
+              const on = tab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  role="tab"
+                  type="button"
+                  aria-selected={on}
+                  onClick={() => setTab(t.key)}
+                  className={`-mb-px flex h-11 items-center gap-2 border-b-2 px-3.5 text-[13px] font-semibold transition ${on ? "border-teal-700 text-teal-800" : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"}`}
+                >
+                  <TabIcon className="h-4 w-4" aria-hidden="true" />
+                  {t.key === "assessment" && c.basis === "ctl" ? "Total loss settlement" : t.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center divide-x divide-slate-200 py-1.5">
+            {!decision && (
+              <span className="flex items-center gap-2 px-4" title={`Approval SLA ${APPROVAL_SLA_HOURS / 24} days`}>
+                <Clock className={`h-4 w-4 flex-none ${tatTone}`} aria-hidden="true" />
+                <span className="leading-tight">
+                  <span className={`block text-[14px] font-bold tabular-nums ${tatTone}`}>
+                    {left < 0 ? `−${waitLabel(-left)}` : waitLabel(left)}
+                    <span className="ml-1 text-[11.5px] font-medium text-slate-500">{left < 0 ? "over" : "left"} · target {APPROVAL_SLA_HOURS / 24}d</span>
+                  </span>
+                  <span className={`block text-[11.5px] font-medium ${tatTone}`}>{st === "over" ? "Breached" : st === "near" ? "Due soon" : "On track"} · Approval</span>
+                </span>
+              </span>
+            )}
+            {/* Claim 360 holds full details only for the claims in the demo data */}
+            {getClaimDetail(c.claimNo) && (
+              <button type="button" onClick={onOpenClaim} className="ml-1 inline-flex h-8 items-center gap-1.5 px-3 text-[12.5px] font-semibold text-teal-800 hover:text-teal-900" title="Open the full claim (Claim 360)">
+                <Eye className="h-4 w-4" aria-hidden="true" /> Claim 360
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="p-3">
+          {tab === "assessment" && (
+            <Section title={c.basis === "ctl" ? "Total loss settlement" : "Assessment"} right={<span className="truncate text-[12px] text-slate-500">Surveyor {c.surveyor} · {fmtDate(c.surveyDate)}</span>}>
+              {c.basis === "ctl" ? <CtlAssessment c={c} /> : <PartialAssessment c={c} />}
+            </Section>
+          )}
+          {tab === "checks" && (
+            <Section title="Approval checks" right={<span className={`text-[12px] font-semibold ${issues ? "text-amber-700" : "text-emerald-700"}`}>{issues ? `${issues} to look at` : "All clear"}</span>}>
+              <ul className="grid gap-x-6 py-1 md:grid-cols-2">
+                <CheckRow state={inForce ? "ok" : "bad"} sub={`${fmtDate(c.policyFrom)} – ${fmtDate(c.policyTo)} · loss ${fmtDate(c.lossDate)}`}>
+                  Policy in force on the loss date
+                </CheckRow>
+                <CheckRow state={c.aboveLimit ? "bad" : "ok"}>{c.aboveLimit ? `Above my authority of ${lakh(MANAGER_AUTHORITY)}` : `Within my authority – ${lakh(headroom)} to spare`}</CheckRow>
+                <CheckRow state={c.docsPending.length ? "warn" : "ok"} sub={c.docsPending.length ? `Pending: ${c.docsPending.join(", ")}` : null}>
+                  Documents {docsOk} of {c.docs.length} received
+                </CheckRow>
+                <CheckRow state="ok">Surveyor report received · {fmtDate(c.surveyDate)}</CheckRow>
+                <CheckRow state={c.reserveShort ? "warn" : "ok"}>{c.reserveShort ? `Reserve short by ${inr(c.amount - c.reserve)}` : "Reserve covers the recommended amount"}</CheckRow>
+                {variance !== null && (
+                  <CheckRow state="info">
+                    Assessed {variance === 0 ? "equal to" : `${Math.abs(variance)}% ${variance < 0 ? "below" : "above"}`} the garage estimate
+                  </CheckRow>
+                )}
+                {c.basis === "ctl" && <CheckRow state="ok">Repair estimate {c.assessment.repairPct}% of IDV – total loss criteria met</CheckRow>}
+                {c.covered && <CheckRow state="ok">{c.covered}</CheckRow>}
+                {c.flags.map((f) => (
+                  <CheckRow key={f.text} state={f.tone === "red" ? "bad" : f.tone === "amber" ? "warn" : "info"}>
+                    {f.text}
+                  </CheckRow>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {tab === "docs" && (
+            <Section title="Documents" right={<span className="text-[12px] text-slate-500">{docsOk} of {c.docs.length} received</span>}>
+              <ul className="grid gap-x-6 py-1 sm:grid-cols-2 lg:grid-cols-3">
+                {c.docs.map((d) => (
+                  <CheckRow key={d.name} state={d.ok ? "ok" : "warn"} sub={d.ok ? null : "Pending with the insured / garage"}>
+                    {d.name}
+                  </CheckRow>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {tab === "note" && (
+            <Section title="Handler's recommendation" right={<span className="text-[12px] text-slate-500">{c.handler} · {waitLabel(c.waitingHours)} ago</span>}>
+              <p className="px-3 py-2.5 text-[13px] leading-relaxed text-slate-700">{c.handlerNote}</p>
+            </Section>
+          )}
+        </div>
+      </section>
+    </div>
   );
 }
