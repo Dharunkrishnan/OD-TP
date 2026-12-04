@@ -810,8 +810,8 @@ function ApprovalsPage() {
 
       {/* Toolbar: chips on the left; breached / due soon + Filters + Sort + Columns on the right */}
       {tab === "waiting" && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-slate-200 bg-slate-50/70 px-2.5 py-2 xl:flex-nowrap">
-          <div role="tablist" aria-label="Show" className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-2.5 py-2">
+          <div role="tablist" aria-label="Show" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {FILTERS.filter((f) => f.key !== "sla" && f.key !== "near").map((f) => {
               const on = show === f.key;
               return (
@@ -828,7 +828,7 @@ function ApprovalsPage() {
               );
             })}
           </div>
-          <div className="ml-auto flex flex-none flex-wrap items-center gap-2 xl:flex-nowrap">
+          <div className="ml-auto flex flex-none items-center gap-1.5">
             {overCount === 0 && nearCount === 0 ? (
               <span className="flex h-8 items-center gap-1.5 rounded-full bg-emerald-50 px-3 text-[12px] font-semibold text-emerald-800">
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> All within SLA
@@ -841,9 +841,10 @@ function ApprovalsPage() {
                     aria-pressed={show === "sla"}
                     onClick={() => { setShow(show === "sla" ? "all" : "sla"); setPage(1); }}
                     title="Show only claims over the approval SLA"
-                    className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ring-1 ring-inset ${show === "sla" ? "bg-red-700 text-white ring-red-700" : "bg-red-50 text-red-800 ring-red-200 hover:ring-red-400"}`}
+                    aria-label={`${overCount} breached – show only these`}
+                    className={`flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ring-1 ring-inset ${show === "sla" ? "bg-red-700 text-white ring-red-700" : "bg-red-50 text-red-800 ring-red-200 hover:ring-red-400"}`}
                   >
-                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {overCount} breached
+                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {overCount} <span className="hidden min-[1440px]:inline">breached</span>
                   </button>
                 )}
                 {nearCount > 0 && (
@@ -852,9 +853,10 @@ function ApprovalsPage() {
                     aria-pressed={show === "near"}
                     onClick={() => { setShow(show === "near" ? "all" : "near"); setPage(1); }}
                     title="Show only claims due within 12 hours"
-                    className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ring-1 ring-inset ${show === "near" ? "bg-amber-700 text-white ring-amber-700" : "bg-amber-50 text-amber-900 ring-amber-200 hover:ring-amber-400"}`}
+                    aria-label={`${nearCount} at risk – show only these`}
+                    className={`flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ring-1 ring-inset ${show === "near" ? "bg-amber-700 text-white ring-amber-700" : "bg-amber-50 text-amber-900 ring-amber-200 hover:ring-amber-400"}`}
                   >
-                    <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {nearCount} at risk
+                    <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {nearCount} <span className="hidden min-[1440px]:inline">at risk</span>
                   </button>
                 )}
               </>
@@ -867,7 +869,7 @@ function ApprovalsPage() {
               aria-label={`Filters${filtersApplied ? ` (${filtersApplied} applied)` : ""}`}
               className={`flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[12.5px] font-semibold ${filtersOpen || filtersApplied ? "border-teal-600 bg-teal-50 text-teal-900" : "border-slate-300 bg-white text-slate-800 hover:border-slate-400"}`}
             >
-              <ListFilter className="h-4 w-4" aria-hidden="true" /> Filters
+              <ListFilter className="h-4 w-4" aria-hidden="true" /> <span className="hidden min-[1440px]:inline">Filters</span>
             </button>
             <SortMenu value={sort} onChange={(v) => { setSort(v); setColSort({ key: "", dir: "" }); setPage(1); }} options={SORTS} />
             <ColumnsMenu columns={APPR_COLS} hidden={hiddenCols} onChange={setHiddenCols} />

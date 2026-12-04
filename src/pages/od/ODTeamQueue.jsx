@@ -702,8 +702,8 @@ function TeamQueuePage() {
             </button>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-slate-200 bg-slate-50/70 px-2.5 py-2 xl:flex-nowrap">
-            <div role="tablist" aria-label="Claim lifecycle" className="flex flex-wrap items-center gap-1.5 xl:flex-nowrap">
+          <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-2.5 py-2">
+            <div role="tablist" aria-label="Claim lifecycle" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {[{ key: "", label: "All" }, ...stagesHere.map((x) => ({ key: x, label: CHIP_LABEL[x] || x }))].map((b) => {
                 const on = stage === b.key;
                 return (
@@ -724,7 +724,7 @@ function TeamQueuePage() {
                 );
               })}
             </div>
-            <div className="ml-auto flex flex-none flex-wrap items-center gap-2 xl:flex-nowrap">
+            <div className="ml-auto flex flex-none items-center gap-1.5">
               {anyFilter && (
                 <button type="button" onClick={clearFilters} className="flex h-8 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold text-teal-700 hover:bg-teal-50">
                   <FilterX className="h-3.5 w-3.5" aria-hidden="true" /> Clear all
@@ -742,9 +742,10 @@ function TeamQueuePage() {
                       aria-pressed={show === "breach"}
                       onClick={() => setParam("show", show === "breach" ? "" : "breach")}
                       title="Show only SLA breached"
-                      className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ring-1 ring-inset ${show === "breach" ? "bg-red-700 text-white ring-red-700" : "bg-red-50 text-red-800 ring-red-200 hover:ring-red-400"}`}
+                      aria-label={`${breachHere} breached – show only these`}
+                      className={`flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ring-1 ring-inset ${show === "breach" ? "bg-red-700 text-white ring-red-700" : "bg-red-50 text-red-800 ring-red-200 hover:ring-red-400"}`}
                     >
-                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {breachHere} breached
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> {breachHere} <span className="hidden min-[1440px]:inline">breached</span>
                     </button>
                   )}
                   {riskHere > 0 && (
@@ -753,9 +754,10 @@ function TeamQueuePage() {
                       aria-pressed={show === "risk"}
                       onClick={() => setParam("show", show === "risk" ? "" : "risk")}
                       title="Show only at risk"
-                      className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ring-1 ring-inset ${show === "risk" ? "bg-amber-700 text-white ring-amber-700" : "bg-amber-50 text-amber-900 ring-amber-200 hover:ring-amber-400"}`}
+                      aria-label={`${riskHere} at risk – show only these`}
+                      className={`flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ring-1 ring-inset ${show === "risk" ? "bg-amber-700 text-white ring-amber-700" : "bg-amber-50 text-amber-900 ring-amber-200 hover:ring-amber-400"}`}
                     >
-                      <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {riskHere} at risk
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {riskHere} <span className="hidden min-[1440px]:inline">at risk</span>
                     </button>
                   )}
                 </span>
@@ -768,7 +770,7 @@ function TeamQueuePage() {
                 aria-label={`Filters${activeFilters ? ` (${activeFilters} applied)` : ""}`}
                 className={`flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[12.5px] font-semibold ${filtersOpen || activeFilters ? "border-teal-600 bg-teal-50 text-teal-900" : "border-slate-300 bg-white text-slate-800 hover:border-slate-400"}`}
               >
-                <ListFilter className="h-4 w-4" aria-hidden="true" /> Filters
+                <ListFilter className="h-4 w-4" aria-hidden="true" /> <span className="hidden min-[1440px]:inline">Filters</span>
               </button>
               <SortMenu
                 value={sort}
