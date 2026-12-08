@@ -21,10 +21,15 @@ const inr = (n) => (n == null ? "–" : "₹" + Number(n).toLocaleString("en-IN"
 
 const TONE = { red: "text-red-700", amber: "text-amber-800", green: "text-emerald-700" };
 
-/** One section: header (title + links) and a 3-column label / value grid. */
-function Section({ title, items, more = [], links = [], onEdit, empty }) {
+// fields shown before "View more" – the same in every card, so the paired cards are the same size
+const SHOW_FIRST = 4;
+
+/** One section: header (title + links) and the label / value grid. The first SHOW_FIRST fields show; the rest open with View more. */
+function Section({ title, items, more = [], links = [], onEdit, empty, limit = SHOW_FIRST }) {
   const [open, setOpen] = useState(false);
-  const shown = (open ? [...items, ...more] : items).filter(Boolean);
+  const all = [...items, ...more].filter(Boolean);
+  const shown = open ? all : all.slice(0, limit);
+  const hidden = all.length - Math.min(limit, all.length);
   const id = `cd-${title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
   return (
     // one card per area; heading with a short teal bar, links on the right, fields underneath
@@ -47,7 +52,7 @@ function Section({ title, items, more = [], links = [], onEdit, empty }) {
               Edit
             </button>
           )}
-          {more.filter(Boolean).length > 0 && (
+          {hidden > 0 && (
             <button
               type="button"
               onClick={() => setOpen((v) => !v)}
@@ -69,8 +74,8 @@ function Section({ title, items, more = [], links = [], onEdit, empty }) {
           <dl className="grid grid-cols-1 gap-x-6 px-4 py-1.5 @lg:grid-cols-2 @5xl:grid-cols-3">
             {shown.map(([k, v, opt = {}]) => (
               <div key={k} className="grid min-w-0 grid-cols-[minmax(0,112px)_minmax(0,1fr)] @5xl:grid-cols-[minmax(0,148px)_minmax(0,1fr)] items-baseline gap-x-3 border-b border-dashed border-slate-100 py-[5px]">
-                <dt className="text-[12px] leading-5 text-slate-500">{k}</dt>
-                <dd className={`break-words text-[13px] font-medium leading-5 ${opt.tone ? TONE[opt.tone] : "text-slate-900"} ${opt.mono ? "tabular-nums [overflow-wrap:anywhere]" : ""}`}>
+                <dt className="truncate text-[12px] leading-5 text-slate-500" title={k}>{k}</dt>
+                <dd className={`text-[13px] font-medium leading-5 ${open ? "break-words [overflow-wrap:anywhere]" : "truncate"} ${opt.tone ? TONE[opt.tone] : "text-slate-900"} ${opt.mono ? "tabular-nums" : ""}`} title={!open && typeof v === "string" ? v : undefined}>
                   {v ?? "–"}
                 </dd>
               </div>
@@ -121,7 +126,7 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
           ["64VB status", p.policy.sec64VB, { tone: p.policy.sec64VB === "Confirmed" ? "green" : "amber" }],
           ["Roll over policy", p.policy.rollover],
           ["Break in insurance", p.policy.breakIn, { tone: p.policy.breakIn === "Yes" ? "amber" : undefined }],
-          ["Policy type & product", c.policy.product],
+          ["Product", c.policy.product],
         ]}
         more={[
           ["Policy status", c.policy.status],
@@ -138,8 +143,8 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
         title="Insured details"
         onEdit={edit("insured details")}
         items={[
-          ["Insured name (as per policy)", c.insured],
-          ["Insured name (as per KYC document)", p.insured.nameAsPerDoc],
+          ["Name (policy)", c.insured],
+          ["Name (KYC doc)", p.insured.nameAsPerDoc],
           ["Mobile number", c.contact.mobile],
           ["Email ID", c.contact.email],
           ["City", p.insured.city],
@@ -200,10 +205,10 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
           c.driver
             ? [
                 ["Driver name", c.driver.name],
-                ["Driver date of birth", dt(p.driver.dob)],
-                ["Driving licence number", c.driver.dlNo, { mono: true }],
+                ["Date of birth", dt(p.driver.dob)],
+                ["DL number", c.driver.dlNo, { mono: true }],
                 ["Class of vehicle", c.driver.dlClass],
-                ["Non-transport valid to", dt(c.driver.dlValidTill), { tone: c.driver.dlValidTill < c.loss.date ? "red" : undefined }],
+                ["DL valid till", dt(c.driver.dlValidTill), { tone: c.driver.dlValidTill < c.loss.date ? "red" : undefined }],
               ]
             : []
         }
@@ -223,9 +228,9 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
                 ["Type of survey", p.survey.type],
                 ["Surveyor name", sv.name],
                 ["Classification", ips ? "External surveyor (IPS)" : "In-house – claims handler"],
-                ["Allotted date & time", dtm(c.survey.appointedOn || c.regDate, p.survey.allottedTime)],
-                ["Survey date & time", c.survey.surveyDoneOn ? dtm(c.survey.surveyDoneOn, p.survey.surveyTime) : "Pending"],
-                ["Report submitted on", p.survey.reportOn ? dtm(p.survey.reportOn, p.survey.reportTime) : "Pending"],
+                ["Allotted on", dtm(c.survey.appointedOn || c.regDate, p.survey.allottedTime)],
+                ["Surveyed on", c.survey.surveyDoneOn ? dtm(c.survey.surveyDoneOn, p.survey.surveyTime) : "Pending"],
+                ["Report submitted", p.survey.reportOn ? dtm(p.survey.reportOn, p.survey.reportTime) : "Pending"],
               ]
             : []
         }
@@ -247,10 +252,10 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
         title="Third party details"
         onEdit={edit("third party details")}
         items={[
-          ["Third party involved", c.loss.tpInvolved ? "Yes – passed to TP claims" : "No"],
-          ["Police complaint mode", p.tp.policeMode],
+          ["TP involved", c.loss.tpInvolved ? "Yes – passed to TP claims" : "No"],
+          ["Police complaint", p.tp.policeMode],
           ["FIR / GD available", p.tp.firAvailable],
-          ["Subrogation opportunity", p.tp.subrogation, { tone: p.tp.subrogation.startsWith("Yes") ? "green" : undefined }],
+          ["Subrogation", p.tp.subrogation, { tone: p.tp.subrogation.startsWith("Yes") ? "green" : undefined }],
         ]}
       />
 
@@ -280,6 +285,7 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
       {c.survey.assessed != null && (
         <Section
           title="Assessment details"
+          limit={99}
           items={[
             ["Garage estimate", inr(c.survey.estimate)],
             ["Assessed loss", inr(c.survey.assessed)],
