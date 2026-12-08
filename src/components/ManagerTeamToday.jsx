@@ -18,6 +18,7 @@ import { AlertTriangle, Clock, ClipboardCheck, Shuffle, Eye, ChevronRight, Check
 import { teamToday, firstName, HANDLER_CAPACITY } from "../data/managerDashboard";
 import { claimSlug } from "../data/odClaimDetail";
 import { DATA_EVENT } from "../data/claimWork";
+import KpiCard from "./KpiCard";
 import { ViewSwitch, PieView, BarView, ColumnView, TableView } from "./DashCharts";
 
 const PANEL = "flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white";
@@ -53,29 +54,6 @@ function Panel({ id, title, right, children, className = "" }) {
       </header>
       {children}
     </section>
-  );
-}
-
-function StatCard({ label, value, sub, Icon, iconCls, valueCls = "text-slate-900", onClick }) {
-  const body = (
-    <>
-      <span className={`grid h-9 w-9 flex-none place-items-center rounded-full ${iconCls}`}>
-        <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
-      </span>
-      <span className="min-w-0 text-left">
-        <span className="block text-[12px] font-semibold text-slate-700">{label}</span>
-        <span className={`block text-[22px] font-bold leading-tight tabular-nums ${valueCls}`}>{value}</span>
-        <span className="block truncate text-[12px] text-slate-600">{sub}</span>
-      </span>
-    </>
-  );
-  const cls = "flex min-w-0 items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5";
-  return onClick ? (
-    <button type="button" onClick={onClick} className={`${cls} transition hover:border-teal-600/50 hover:shadow-sm`}>
-      {body}
-    </button>
-  ) : (
-    <div className={cls}>{body}</div>
   );
 }
 
@@ -115,31 +93,33 @@ export default function ManagerTeamToday() {
 
       {/* ---------------- Today's priorities ---------------- */}
       <section aria-label="Today's priorities" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <StatCard
+        <KpiCard
           label="Overdue"
           value={d.overdue}
-          sub={d.overdueTop.length ? d.overdueTop.map((h) => `${firstName(h.name)} ${h.breached}`).join(" · ") : "No claim past TAT"}
+          sub={d.overdueTop.length ? `Past TAT · ${d.overdueTop.map((h) => `${firstName(h.name)} ${h.breached}`).join(" · ")}` : "No claim past TAT"}
           Icon={AlertTriangle}
-          iconCls="bg-red-100 text-red-700"
-          valueCls="text-red-700"
+          tone="red"
           onClick={d.overdue ? () => navigate("/od/team-queue?show=breach") : undefined}
+          title="Open the overdue claims in the Team Work Queue"
         />
-        <StatCard label="Due today" value={d.dueToday} sub="Breaches within 24 h" Icon={Clock} iconCls="bg-amber-100 text-amber-700" valueCls="text-amber-700" onClick={d.dueToday ? () => navigate("/od/team-queue?show=risk") : undefined} />
-        <StatCard
+        <KpiCard label="Due today" value={d.dueToday} sub="Breach within 24 h – push today" Icon={Clock} tone="amber" onClick={d.dueToday ? () => navigate("/od/team-queue?show=risk") : undefined} title="Open the claims due today" />
+        <KpiCard
           label="Waiting for my approval"
           value={d.approvals}
-          sub={d.approvalsOverSla ? `${d.approvalsOverSla} over SLA – decide first` : "All within SLA"}
+          sub={d.approvalsOverSla ? `${d.approvalsOverSla} over SLA – decide first` : "All within the 2-day SLA"}
           Icon={ClipboardCheck}
-          iconCls="bg-teal-100 text-teal-700"
+          tone="teal"
           onClick={d.approvals ? () => navigate("/od/approvals") : undefined}
+          title="Open Approvals"
         />
-        <StatCard
+        <KpiCard
           label="Needs reallocation"
           value={d.toReallocate}
           sub={leave ? `${firstName(leave.name)} on leave – reassign` : "Nobody on leave"}
           Icon={Shuffle}
-          iconCls="bg-violet-100 text-violet-700"
+          tone="violet"
           onClick={d.toReallocate && leave ? () => navigate(`/od/team-queue?handler=${leave.userId}`) : undefined}
+          title="Open the on-leave handler's claims to reassign"
         />
       </section>
 

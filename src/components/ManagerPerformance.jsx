@@ -14,6 +14,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { teamPerformance } from "../data/managerDashboard";
 import { PERF_PERIODS } from "../data/handlerDashboard";
+import { FolderOpen, CheckCircle2, Gauge, Wallet } from "lucide-react";
+import KpiCard from "./KpiCard";
 import { ViewSwitch, PieView, BarView, ColumnView, TableView } from "./DashCharts";
 
 const VIEW_KEY = "smartclaims-mgr-perf-views";
@@ -44,24 +46,6 @@ function Panel({ id, title, sub, right, children, className = "" }) {
       </header>
       {children}
     </section>
-  );
-}
-
-function Figure({ label, value, sub, valueCls = "text-slate-900", onClick }) {
-  const body = (
-    <>
-      <span className="block text-[12px] font-semibold text-slate-700">{label}</span>
-      <span className={`block text-[22px] font-bold leading-tight tabular-nums ${valueCls}`}>{value}</span>
-      <span className="block truncate text-[12px] text-slate-600">{sub}</span>
-    </>
-  );
-  const cls = "min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left";
-  return onClick ? (
-    <button type="button" onClick={onClick} className={`${cls} transition hover:border-teal-600/50 hover:shadow-sm`}>
-      {body}
-    </button>
-  ) : (
-    <div className={cls}>{body}</div>
   );
 }
 
@@ -128,15 +112,18 @@ export default function ManagerPerformance({ period = "30" }) {
 
       {/* ---------------- Key figures ---------------- */}
       <section aria-label="Key figures" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Figure label="Team open claims" value={s.open} sub="In progress – SLA and TAT counted at closure" onClick={toQueue} />
-        <Figure label={`Closed · ${periodLabel}`} value={s.closed} sub={s.closed ? `${s.paid} paid · ${s.closed - s.paid} without payment` : "No claims closed in this period"} />
-        <Figure
-          label="Team SLA met · closed claims"
+        <KpiCard label="Team open claims" value={s.open} sub="In progress – SLA counted at closure" Icon={FolderOpen} tone="sky" onClick={toQueue} title="Open the Team Work Queue" />
+        <KpiCard label={`Closed · ${periodLabel}`} value={s.closed} sub={s.closed ? `${s.paid} paid · ${s.closed - s.paid} without payment` : "No claims closed in this period"} Icon={CheckCircle2} tone="emerald" />
+        <KpiCard
+          label="Team SLA met"
           value={s.slaPct == null ? "–" : `${s.slaPct}%`}
           valueCls={s.slaPct == null ? "text-slate-500" : s.slaPct >= SLA_TARGET ? "text-teal-700" : "text-amber-700"}
-          sub={s.timed ? `${s.slaMet} of ${s.timed} · avg TAT ${s.avgTat} d · target ${SLA_TARGET}%` : "No closed claims with a TAT in this period"}
+          sub={s.timed ? `${s.slaMet} of ${s.timed} closed · avg TAT ${s.avgTat} d` : "No closed claims with a TAT in this period"}
+          title={`Target ${SLA_TARGET}% · counted on closed claims only`}
+          Icon={Gauge}
+          tone={s.slaPct != null && s.slaPct < SLA_TARGET ? "amber" : "teal"}
         />
-        <Figure label="Outstanding reserve" value={crore(s.outstanding)} sub={`On ${s.open} team open claims`} />
+        <KpiCard label="Outstanding reserve" value={crore(s.outstanding)} sub={`On ${s.open} team open claims`} Icon={Wallet} tone="indigo" />
       </section>
 
       <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
