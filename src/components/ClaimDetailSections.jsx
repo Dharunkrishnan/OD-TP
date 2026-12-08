@@ -241,6 +241,8 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
       />
       </div>
 
+      {/* Third party and Repairer side by side */}
+      <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
       <Section
         title="Third party details"
         onEdit={edit("third party details")}
@@ -251,21 +253,6 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
           ["Subrogation opportunity", p.tp.subrogation, { tone: p.tp.subrogation.startsWith("Yes") ? "green" : undefined }],
         ]}
       />
-
-
-      {c.survey.assessed != null && (
-        <Section
-          title="Assessment details"
-          items={[
-            ["Garage estimate", inr(c.survey.estimate)],
-            ["Assessed loss", inr(c.survey.assessed)],
-            ["Depreciation", c.survey.zeroDep ? "Nil – zero depreciation" : inr(c.survey.depreciation)],
-            ["Salvage value", inr(c.survey.salvage)],
-            ["Deductible", inr(c.survey.deductible)],
-            ["Net liability (approx.)", inr(c.survey.netLiability), { tone: "green" }],
-          ]}
-        />
-      )}
 
       <Section
         title="Repairer details"
@@ -287,6 +274,23 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
             : []
         }
       />
+      </div>
+
+
+      {c.survey.assessed != null && (
+        <Section
+          title="Assessment details"
+          items={[
+            ["Garage estimate", inr(c.survey.estimate)],
+            ["Assessed loss", inr(c.survey.assessed)],
+            ["Depreciation", c.survey.zeroDep ? "Nil – zero depreciation" : inr(c.survey.depreciation)],
+            ["Salvage value", inr(c.survey.salvage)],
+            ["Deductible", inr(c.survey.deductible)],
+            ["Net liability (approx.)", inr(c.survey.netLiability), { tone: "green" }],
+          ]}
+        />
+      )}
+
     </div>
   );
 }
