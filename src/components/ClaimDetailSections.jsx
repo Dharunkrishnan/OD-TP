@@ -28,7 +28,7 @@ function Section({ title, items, more = [], links = [], onEdit, empty }) {
   const id = `cd-${title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
   return (
     // one card per area; heading with a short teal bar, links on the right, fields underneath
-    <section aria-labelledby={id} className="@container overflow-hidden rounded-lg border border-slate-200 bg-white">
+    <section aria-labelledby={id} className="@container h-full overflow-hidden rounded-lg border border-slate-200 bg-white">
       <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-1.5">
         <h3 id={id} className="flex items-center gap-2 text-[13.5px] font-semibold text-[#0B1F3A]">
           <span className="h-4 w-[3px] rounded-full bg-teal-600" aria-hidden="true" />
@@ -65,12 +65,12 @@ function Section({ title, items, more = [], links = [], onEdit, empty }) {
         {empty ? (
           <p className="px-3 py-3 text-[12.5px] text-slate-500">{empty}</p>
         ) : (
-          // label above value, four to a row, left aligned – reads top-to-bottom like a form
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-3.5 px-4 py-3.5 @xl:grid-cols-3 @3xl:grid-cols-4 @5xl:grid-cols-5">
+          // label and value side by side on one line ("parallel"), three pairs to a row on a wide screen
+          <dl className="grid grid-cols-1 gap-x-6 px-4 py-1.5 @lg:grid-cols-2 @5xl:grid-cols-3">
             {shown.map(([k, v, opt = {}]) => (
-              <div key={k} className="min-w-0">
-                <dt className="text-[12px] leading-4 text-slate-500">{k}</dt>
-                <dd className={`mt-0.5 break-words text-[13px] font-medium leading-5 ${opt.tone ? TONE[opt.tone] : "text-slate-900"} ${opt.mono ? "font-mono text-[12.5px]" : ""}`}>
+              <div key={k} className="grid min-w-0 grid-cols-[minmax(0,112px)_minmax(0,1fr)] @5xl:grid-cols-[minmax(0,148px)_minmax(0,1fr)] items-baseline gap-x-3 border-b border-dashed border-slate-100 py-[5px]">
+                <dt className="text-[12px] leading-5 text-slate-500">{k}</dt>
+                <dd className={`break-words text-[13px] font-medium leading-5 ${opt.tone ? TONE[opt.tone] : "text-slate-900"} ${opt.mono ? "tabular-nums [overflow-wrap:anywhere]" : ""}`}>
                   {v ?? "–"}
                 </dd>
               </div>
@@ -104,6 +104,8 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
         </p>
       ))}
 
+      {/* Policy and Insured side by side – both short, read together when checking cover */}
+      <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-2">
       <Section
         title="Policy details"
         links={[
@@ -144,7 +146,10 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
           ["KYC status", p.insured.kyc, { tone: p.insured.kyc === "Verified" ? "green" : "red" }],
         ]}
       />
+      </div>
 
+      {/* Vehicle and Loss side by side – read together to check the damage fits the accident */}
+      <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-2">
       <Section
         title="Vehicle details"
         onEdit={edit("vehicle details")}
@@ -183,7 +188,10 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
           c.loss.catEvent && ["Catastrophe (CAT) event", c.loss.catEvent],
         ]}
       />
+      </div>
 
+      {/* Driver and Surveyor side by side */}
+      <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-2">
       <Section
         title="Driver details"
         onEdit={c.driver ? edit("driver details") : undefined}
@@ -199,17 +207,6 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
               ]
             : []
         }
-      />
-
-      <Section
-        title="Third party details"
-        onEdit={edit("third party details")}
-        items={[
-          ["Third party involved", c.loss.tpInvolved ? "Yes – passed to TP claims" : "No"],
-          ["Police complaint mode", p.tp.policeMode],
-          ["FIR / GD available", p.tp.firAvailable],
-          ["Subrogation opportunity", p.tp.subrogation, { tone: p.tp.subrogation.startsWith("Yes") ? "green" : undefined }],
-        ]}
       />
 
       <Section
@@ -242,6 +239,19 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
             : []
         }
       />
+      </div>
+
+      <Section
+        title="Third party details"
+        onEdit={edit("third party details")}
+        items={[
+          ["Third party involved", c.loss.tpInvolved ? "Yes – passed to TP claims" : "No"],
+          ["Police complaint mode", p.tp.policeMode],
+          ["FIR / GD available", p.tp.firAvailable],
+          ["Subrogation opportunity", p.tp.subrogation, { tone: p.tp.subrogation.startsWith("Yes") ? "green" : undefined }],
+        ]}
+      />
+
 
       {c.survey.assessed != null && (
         <Section
