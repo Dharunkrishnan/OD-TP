@@ -5,12 +5,13 @@
 // Each action is written to the claim's timeline (src/data/claimWork.js).
 
 import { useEffect, useRef, useState } from "react";
-import { MoreHorizontal, BellRing, CalendarPlus, StickyNote, PhoneCall, X } from "lucide-react";
+import { MoreHorizontal, BellRing, CalendarPlus, StickyNote, PhoneCall, X, PanelRight } from "lucide-react";
 import { CALL_OUTCOMES, NOTE_VISIBILITY } from "../data/claimWork";
 
 const inputCls = "h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20";
 
 const QUICK_ACTIONS = [
+  { key: "quick", label: "Quick view", Icon: PanelRight },
   { key: "remind", label: "Send document reminder", Icon: BellRing },
   { key: "diary", label: "Add follow-up to diary", Icon: CalendarPlus },
   { key: "note", label: "Add note", Icon: StickyNote },
@@ -62,6 +63,7 @@ export function QuickActionsMenu({ row, pendingCount, onPick }) {
             const disabled = a.key === "remind" && pendingCount === 0;
             return (
               <button
+                style={a.key === "remind" ? { borderTop: "1px solid #F1F5F9", marginTop: 4, paddingTop: 8 } : undefined}
                 key={a.key}
                 type="button"
                 role="menuitem"
@@ -73,7 +75,7 @@ export function QuickActionsMenu({ row, pendingCount, onPick }) {
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-500 disabled:hover:bg-transparent"
               >
                 <a.Icon className="h-3.5 w-3.5 flex-none text-slate-500" aria-hidden="true" />
-                <span className="min-w-0 flex-1">{a.label}</span>
+                <span className={`min-w-0 flex-1 ${a.key === "quick" ? "font-semibold" : ""}`}>{a.label}</span>
                 {a.key === "remind" && <span className="flex-none rounded bg-slate-100 px-1.5 text-[12px] font-semibold text-slate-600">{pendingCount || "none"}</span>}
               </button>
             );

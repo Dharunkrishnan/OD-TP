@@ -54,6 +54,7 @@ import { readDrill, matchOpen, matchClosed, drillLabel } from "../../data/handle
 import ClosedClaimsTable from "../../components/ClosedClaimsTable";
 import { claimSlug } from "../../data/odClaimDetail";
 import { QuickActionsMenu, QuickActionDialog } from "../../components/QueueQuickActions";
+import ClaimQuickView from "../../components/ClaimQuickView";
 import { logWorkFor, pendingDocsFor, isoToday, NOTE_VISIBILITY } from "../../data/claimWork";
 
 const SLA_RANK = { breach: 0, risk: 1, ok: 2 };
@@ -515,6 +516,7 @@ export default function ODWorkQueue() {
   // Row quick actions
   const [quick, setQuick] = useState(null); // { kind, row, pendingDocs }
   const [quickTick, setQuickTick] = useState(0); // re-read pending counts after an action
+  const [peek, setPeek] = useState(null); // row shown in the Quick view panel
   // Diary: after ticking an item done, a small note box opens to record what was done
   const [noteFor, setNoteFor] = useState(null); // index of the diary item whose note box is open
   const [noteDraft, setNoteDraft] = useState("");
@@ -1131,7 +1133,7 @@ export default function ODWorkQueue() {
                           key={quickTick}
                           row={r}
                           pendingCount={pendingDocsFor(r.claimNo).length}
-                          onPick={(kind) => setQuick({ kind, row: r, pendingDocs: pendingDocsFor(r.claimNo) })}
+                          onPick={(kind) => (kind === "quick" ? setPeek(r) : setQuick({ kind, row: r, pendingDocs: pendingDocsFor(r.claimNo) }))}
                         />
                       </span>
                     </td>
@@ -1454,6 +1456,16 @@ export default function ODWorkQueue() {
         </div>
       )}
 
+      {peek && (
+        <ClaimQuickView
+          key={`${peek.claimNo}-${quickTick}`}
+          row={peek}
+          onClose={() => setPeek(null)}
+          onOpen={editClaim}
+          onView={openClaim}
+          onQuick={(kind) => setQuick({ kind, row: peek, pendingDocs: pendingDocsFor(peek.claimNo) })}
+        />
+      )}
       {quick && <QuickActionDialog kind={quick.kind} row={quick.row} pendingDocs={quick.pendingDocs} onCancel={() => setQuick(null)} onDone={doQuick} />}
 
       {toast && (
