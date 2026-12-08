@@ -171,7 +171,7 @@ function Facts({ items, cols = "sm:grid-cols-2 xl:grid-cols-3" }) {
         .map(([k, v, opts = {}]) => (
           <div key={k} className="min-w-0">
             <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{k}</dt>
-            <dd className={`text-[12.5px] text-slate-800 ${opts.mono ? "font-mono" : ""} ${opts.strong ? "font-semibold" : ""}`}>
+            <dd className={`text-[12.5px] text-slate-800 ${opts.mono ? "tabular-nums" : ""} ${opts.strong ? "font-semibold" : ""}`}>
               {v ?? "–"}
             </dd>
           </div>
@@ -1641,7 +1641,7 @@ function ClaimPage() {
                   <I className="h-3 w-3" />
                 </span>
                 <dt className="text-[12px] text-slate-500">{it.label}</dt>
-                <dd className={`truncate text-[12.5px] ${it.strong ? "font-semibold text-slate-900" : "text-slate-800"} ${it.mono ? "font-mono text-[12px]" : ""}`} title={it.value || undefined}>
+                <dd className={`truncate text-[12.5px] ${it.strong ? "font-semibold text-slate-900" : "text-slate-800"} ${it.mono ? "tabular-nums" : ""}`} title={it.value || undefined}>
                   {it.value || "–"}
                 </dd>
               </div>
@@ -1762,11 +1762,11 @@ function ClaimPage() {
                 <span className="rounded-md border border-teal-600/40 bg-teal-50 px-1.5 text-[11.5px] font-semibold leading-5 text-teal-800">{c.lossType}</span>
               </p>
               <p className="mt-0.5 truncate text-[12px] text-slate-600" title={`${c.regNo} · ${c.vehicle.makeModel}`}>
-                <span className="font-mono font-semibold text-slate-800">{c.regNo}</span> · {c.vehicle.makeModel}
+                <span className="font-semibold tabular-nums text-slate-800">{c.regNo}</span> · {c.vehicle.makeModel}
               </p>
             </div>
             <HeadCol label="Policy number">
-              <p className="truncate font-mono text-[12.5px] font-semibold text-slate-900" title={c.policy.policyNo}>{c.policy.policyNo}</p>
+              <p className="truncate text-[12.5px] font-semibold tabular-nums text-slate-900" title={c.policy.policyNo}>{c.policy.policyNo}</p>
               <p className="mt-0.5 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-[12px] text-slate-600">
                 <span className={`flex-none rounded px-1.5 text-[11px] font-bold uppercase leading-[18px] ${c.policy.status === "In force" ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200"}`}>
                   {c.policy.status}

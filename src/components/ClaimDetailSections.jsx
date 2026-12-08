@@ -105,7 +105,7 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
       ))}
 
       {/* Policy and Insured side by side – both short, read together when checking cover */}
-      <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
       <Section
         title="Policy details"
         links={[
@@ -149,7 +149,7 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
       </div>
 
       {/* Vehicle and Loss side by side – read together to check the damage fits the accident */}
-      <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
       <Section
         title="Vehicle details"
         onEdit={edit("vehicle details")}
@@ -191,7 +191,7 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
       </div>
 
       {/* Driver and Surveyor side by side */}
-      <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
       <Section
         title="Driver details"
         onEdit={c.driver ? edit("driver details") : undefined}
