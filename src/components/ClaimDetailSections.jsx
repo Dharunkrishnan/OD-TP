@@ -72,11 +72,6 @@ function DetailsDialog({ title, fields, onClose }) {
             </dl>
           ))}
         </div>
-        <div className="flex justify-end border-t border-slate-100 bg-slate-50 px-5 py-2.5">
-          <button type="button" onClick={onClose} className="h-9 rounded-lg border border-slate-300 bg-white px-4 text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
-            Close
-          </button>
-        </div>
       </div>
     </div>,
     document.body
