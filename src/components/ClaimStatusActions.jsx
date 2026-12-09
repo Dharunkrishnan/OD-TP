@@ -76,7 +76,7 @@ export function ClaimStatusBanner({ rec }) {
 }
 
 /* ---------------- "Claim actions" menu ---------------- */
-export function ClaimActionsMenu({ stage, rec, onPick, canChangeSurveyor = false }) {
+export function ClaimActionsMenu({ stage, rec, onPick, canChangeSurveyor = false, extra = [] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -103,7 +103,9 @@ export function ClaimActionsMenu({ stage, rec, onPick, canChangeSurveyor = false
           { key: "withdraw", label: "Withdraw claim", Icon: LogOut, disabled: !canWithdraw, note: canWithdraw ? "Customer request, before assessment" : "Only before assessment" },
           { key: "close", label: "Close without payment", Icon: FileX2, note: "Repudiation goes for approval" },
         ];
-  if (!items.length) return null;
+  // everyday work actions (note, documents, SIU …) sit on top; status changes below a divider
+  const all = extra.length && items.length ? [...extra, { key: "__div" }, ...items] : [...extra, ...items];
+  if (!all.length) return null;
 
   return (
     <div className="relative" ref={ref}>
@@ -114,11 +116,14 @@ export function ClaimActionsMenu({ stage, rec, onPick, canChangeSurveyor = false
         aria-expanded={open}
         className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-[12px] font-semibold text-slate-700 hover:bg-slate-50"
       >
-        Claim actions <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        {extra.length ? "More actions" : "Claim actions"} <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
       {open && (
         <ul role="menu" className="absolute right-0 top-full z-30 mt-1 w-[250px] rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-          {items.map((it) => (
+          {all.map((it) =>
+            it.key === "__div" ? (
+              <li key="__div" role="separator" className="my-1 border-t border-slate-100" />
+            ) : (
             <li key={it.key}>
               <button
                 type="button"
@@ -137,7 +142,8 @@ export function ClaimActionsMenu({ stage, rec, onPick, canChangeSurveyor = false
                 </span>
               </button>
             </li>
-          ))}
+            )
+          )}
         </ul>
       )}
     </div>

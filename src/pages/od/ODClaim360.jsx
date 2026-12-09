@@ -379,7 +379,7 @@ function StageTable({ t }) {
   );
 }
 
-function StageView({ c, index, label, documents, timeline, onBack, onUpload, activityOpen, onActivity }) {
+function StageView({ c, index, label, documents, timeline, journey = [], onBack, onUpload, activityOpen, onActivity }) {
   const ev = (name) => timeline.find((e) => e.event.startsWith(name));
   const registered = ev("Claim registered");
   const approvalSent = ev("Sent for approval");
@@ -1910,6 +1910,7 @@ function ClaimPage() {
         {viewStage !== null ? (
           <StageView
             c={c}
+            journey={journey}
             index={viewStage}
             label={LIFECYCLE[viewStage].label}
             documents={documents}
