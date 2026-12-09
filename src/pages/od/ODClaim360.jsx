@@ -2423,7 +2423,7 @@ function ClaimPage() {
       {workDialog === "invoice" && <InvoiceDialog c={c} s={settle} onCancel={() => setWorkDialog(null)} onDone={recordInvoice} />}
       {workDialog === "payee" && <PayeeDialog c={c} s={settle} onCancel={() => setWorkDialog(null)} onDone={savePayee} />}
       {workDialog === "consent" && <ConsentDialog c={c} s={settle} onCancel={() => setWorkDialog(null)} onDone={recordConsent} />}
-      {workDialog === "delivery" && <DeliveryDialog c={c} onCancel={() => setWorkDialog(null)} onDone={confirmDelivery} />}
+      {workDialog === "delivery" && <DeliveryDialog c={c} s={settle} onCancel={() => setWorkDialog(null)} onDone={confirmDelivery} />}
       {workDialog === "sheet" && <WorkingSheetDialog c={c} s={settle} onCancel={() => setWorkDialog(null)} />}
       {workDialog === "reserve" && <ReserveDialog claim={c} onCancel={() => setWorkDialog(null)} onDone={reviseReserve} />}
       {workDialog === "query" && <QueryDialog claim={c} surveyorName={c.survey.surveyor?.name} onCancel={() => setWorkDialog(null)} onDone={raiseQuery} />}

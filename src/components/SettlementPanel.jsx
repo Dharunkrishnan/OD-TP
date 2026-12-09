@@ -66,6 +66,14 @@ const Label = ({ children, req }) => (
 );
 const Err = ({ msg }) => (msg ? <span className="mt-1 block text-[12px] text-red-700">{msg}</span> : null);
 
+// dates in these dialogs are events that have already happened: never after today (local date, not UTC),
+// never before the date of loss
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const fmtIso = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
+
 /* ---------- 2 · Final invoice ---------- */
 export function InvoiceDialog({ c, s, onCancel, onDone }) {
   const [no, setNo] = useState("");
@@ -78,14 +86,21 @@ export function InvoiceDialog({ c, s, onCancel, onDone }) {
   const [tried, setTried] = useState(false);
   const n = Number(String(amount).replace(/[^\d]/g, ""));
   const over = n ? Math.round(((n - s.assessed) / s.assessed) * 1000) / 10 : 0;
+  const today = todayIso();
+  // the garage bills after the repair is authorised – so not before the authorisation date (else survey / loss date)
+  const minDate = s.authorisation?.date || c.survey?.surveyDoneOn || c.loss?.date || "";
+  const minWhat = s.authorisation?.date ? "repair authorisation" : c.survey?.surveyDoneOn ? "the survey" : "the date of loss";
   const errors = {};
   if (no.trim().length < 3) errors.no = "Enter the invoice number.";
   if (!date) errors.date = "Enter the invoice date.";
+  else if (date > today) errors.date = "Invoice date can't be in the future.";
+  else if (minDate && date < minDate) errors.date = `Invoice date can't be before ${minWhat} (${fmtIso(minDate)}).`;
   if (!n) errors.amount = "Enter the invoice amount (incl. GST).";
   if (!file) errors.file = "Attach the invoice (PDF, JPG or PNG).";
   if (!type) errors.type = "Select the invoice type.";
   if (!GSTIN_RE.test(gstin.trim().toUpperCase())) errors.gstin = "Enter a valid 15-character GSTIN (e.g. 33AABCS1429B1ZB).";
-  const err = (k) => (tried ? errors[k] : null);
+  // a wrong date shows its message as soon as it is picked
+  const err = (k) => (tried || (k === "date" && date) ? errors[k] : null);
   return (
     <Frame
       id="inv-title"
@@ -110,7 +125,7 @@ export function InvoiceDialog({ c, s, onCancel, onDone }) {
         </label>
         <label className="block">
           <Label req>Invoice date</Label>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} aria-invalid={!!err("date")} />
+          <input type="date" value={date} min={minDate || undefined} max={today} onChange={(e) => setDate(e.target.value)} className={inputCls} aria-invalid={!!err("date")} />
           <Err msg={err("date")} />
         </label>
       </div>
@@ -334,8 +349,12 @@ export function ConsentDialog({ c, s, onCancel, onDone }) {
 }
 
 /* ---------- 5 · Delivery & satisfaction (cashless, before payment) ---------- */
-export function DeliveryDialog({ c, onCancel, onDone }) {
-  const [[today]] = useState(() => [new Date().toISOString().slice(0, 10)]);
+export function DeliveryDialog({ c, s = {}, onCancel, onDone }) {
+  const [[today]] = useState(() => [todayIso()]);
+  // the car goes back after it is repaired and billed – not before the invoice (else the repair authorisation / loss date)
+  const minOn = s.invoice?.date || s.authorisation?.date || c.loss?.date || "";
+  const minWhat = s.invoice?.date ? "the invoice date" : s.authorisation?.date ? "repair authorisation" : "the date of loss";
+  const onErr = !on ? "Enter the delivery date." : on > today ? "Delivery date can't be in the future." : minOn && on < minOn ? `Delivery date can't be before ${minWhat} (${fmtIso(minOn)}).` : null;
   const [on, setOn] = useState(today);
   const [sat, setSat] = useState(false);
   const [tried, setTried] = useState(false);
@@ -348,14 +367,15 @@ export function DeliveryDialog({ c, onCancel, onDone }) {
       onSubmit={(e) => {
         e.preventDefault();
         setTried(true);
-        if (sat && on) onDone({ on });
+        if (sat && !onErr) onDone({ on });
       }}
       submitLabel="Confirm delivery"
     >
       <p className="text-[12.5px] text-slate-700">For cashless claims the garage is paid only after the insured takes delivery and confirms satisfaction with the repair.</p>
       <label className="block max-w-[200px]">
         <Label req>Delivered on</Label>
-        <input type="date" value={on} max={today} onChange={(e) => setOn(e.target.value)} className={inputCls} />
+        <input type="date" value={on} min={minOn || undefined} max={today} onChange={(e) => setOn(e.target.value)} className={inputCls} aria-invalid={tried && !!onErr} />
+        <Err msg={tried || on ? onErr : null} />
       </label>
       <label className="flex items-start gap-2 text-[12.5px] text-slate-800">
         <input type="checkbox" checked={sat} onChange={(e) => setSat(e.target.checked)} className="mt-0.5 h-4 w-4 accent-teal-700" />

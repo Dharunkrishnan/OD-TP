@@ -104,6 +104,12 @@ const GARAGES = [
   { name: "Sri Murugan Car Care, Velachery", type: "Multi-brand · network", city: "Chennai" },
   { name: "Kun Honda, Porur", type: "Dealer · network", city: "Chennai" },
 ];
+// the repairer must match the vehicle: the make's own dealer when we have one, otherwise the multi-brand network garage
+const DEALER_BY_MAKE = { Tata: 0, Maruti: 1, Hyundai: 2, Honda: 4 };
+const garageFor = (vehicle) => GARAGES[DEALER_BY_MAKE[String(vehicle || "").split(" ")[0]] ?? 3];
+// causes where another vehicle hit ours – a third party is involved (and may be liable)
+const TP_CAUSE = /another vehicle|collided with|lorry|two-wheeler/i;
+const TP_AT_FAULT = /hit from behind/i;
 const FINANCIERS = ["HDFC Bank", "ICICI Bank", "State Bank of India", "Axis Bank", "Bajaj Finance", null, null];
 const PLACES = [
   "OMR, Thoraipakkam, Chennai",
@@ -263,15 +269,16 @@ export function getClaimDetail(claimNo) {
     time: lossTime,
     place: pick(r, PLACES),
     cause: pick(r, CAUSES[row.lossType] || CAUSES["Accident – partial"]),
-    tpInvolved: row.lossType === "Accident – partial" && r() > 0.6,
+    tpInvolved: (r(), false), // set from the cause below (the roll is kept so the other demo values don't move)
     policeReport: lossIsTheft || row.lossType === "Total loss / CTL" || row.lossType === "Fire" ? "FIR registered" : r() > 0.7 ? "Not required" : "Not reported",
-    vehicleLocation: lossIsTheft ? "Not traced" : pick(r, GARAGES).name,
+    vehicleLocation: lossIsTheft ? "Not traced" : (pick(r, GARAGES), garageFor(row.vehicle).name),
     intimationChannel: pick(r, CHANNELS),
     intimatedOn: row.regDate,
     intimationDelayDays: daysBetween(row.lossDate, row.regDate),
     catEvent: row.lossType === "Flood – CAT" ? "CAT-2026-TN-04 · NE monsoon floods, Chennai" : null,
   };
-  const garage = lossIsTheft ? null : GARAGES.find((g) => g.name === loss.vehicleLocation) || pick(r, GARAGES);
+  loss.tpInvolved = TP_CAUSE.test(loss.cause);
+  const garage = lossIsTheft ? null : garageFor(row.vehicle);
 
   /* ---- survey & assessment ---- */
   if (step >= 2) pick(r, SURVEYORS); // keeps the demo random sequence unchanged
@@ -541,7 +548,8 @@ export function getClaimDetail(claimNo) {
     tp: {
       policeMode: loss.policeReport === "FIR registered" ? "FIR" : tpInvolved ? "GD entry (general diary)" : "Not reported",
       firAvailable: loss.policeReport === "FIR registered" ? "Yes" : "No",
-      subrogation: tpInvolved && x() > 0.4 ? "Yes – TP vehicle at fault" : "No",
+      // rear-ended = the other driver is at fault → recovery (subrogation) from the TP insurer
+      subrogation: tpInvolved && (TP_AT_FAULT.test(loss.cause) || x() > 0.4) ? "Yes – TP vehicle at fault" : "No",
     },
     survey: surveyor
       ? {

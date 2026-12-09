@@ -759,7 +759,7 @@ function ApprovalsPage() {
       label={c.claimNo}
       items={[
         ...(getClaimDetail(c.claimNo) ? [{ label: "Open Claim 360", Icon: Eye, note: "Full claim – documents, timeline, notes", onClick: () => navigate(`/od/claims/${claimSlug(c.claimNo)}`) }] : []),
-        ...(!decisions[c.claimNo] ? [{ label: "Raise a query to the handler", Icon: MessageSquareReply, note: "Approval SLA pauses until answered", onClick: () => { openApproval(c, true); setDialog("query"); } }] : []),
+        ...(!decisions[c.claimNo] ? [{ label: "Raise a query to the handler", Icon: MessageSquareReply, note: "The handler is notified – the approval SLA keeps running", onClick: () => { openApproval(c, true); setDialog("query"); } }] : []),
         { label: "Copy claim number", Icon: Copy, onClick: () => { try { navigator.clipboard?.writeText(c.claimNo); } catch { /* ignore */ } flash(`${c.claimNo} copied`); } },
       ]}
     />
