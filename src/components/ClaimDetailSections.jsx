@@ -71,13 +71,12 @@ function Section({ title, items, more = [], links = [], onEdit, empty, limit = S
           <p className="px-3 py-3 text-[12.5px] text-slate-500">{empty}</p>
         ) : (
           // label and value side by side on one line ("parallel"), three pairs to a row on a wide screen
-          <dl className="grid grid-cols-1 gap-x-6 px-4 py-1.5 @lg:grid-cols-2 @5xl:grid-cols-3">
+          // label above value in two columns (three on a full-width card): values get the whole column, so nothing is cut off with "…"
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 px-4 py-3 @4xl:grid-cols-3">
             {shown.map(([k, v, opt = {}]) => (
-              <div key={k} className="grid min-w-0 grid-cols-[minmax(0,112px)_minmax(0,1fr)] @5xl:grid-cols-[minmax(0,148px)_minmax(0,1fr)] items-baseline gap-x-3 border-b border-dashed border-slate-100 py-[5px]">
-                <dt className="truncate text-[12px] leading-5 text-slate-500" title={k}>{k}</dt>
-                <dd className={`text-[13px] font-medium leading-5 ${open ? "break-words [overflow-wrap:anywhere]" : "truncate"} ${opt.tone ? TONE[opt.tone] : "text-slate-900"} ${opt.mono ? "tabular-nums" : ""}`} title={!open && typeof v === "string" ? v : undefined}>
-                  {v ?? "–"}
-                </dd>
+              <div key={k} className="min-w-0">
+                <dt className="text-[11.5px] leading-4 text-slate-500">{k}</dt>
+                <dd title={opt.title} className={`mt-0.5 break-words text-[13px] font-medium leading-[18px] [overflow-wrap:anywhere] ${opt.tone ? TONE[opt.tone] : "text-slate-900"} ${opt.mono ? "tabular-nums" : ""}`}>{v ?? "–"}</dd>
               </div>
             ))}
           </dl>
@@ -119,7 +118,7 @@ export default function ClaimDetailSections({ c, editMode, onSoon }) {
         ]}
         items={[
           ["Policy number", c.policy.policyNo, { mono: true }],
-          ["Policy period", `${dtm(c.policy.periodFrom, p.policy.startTime)} to ${dtm(c.policy.periodTo, p.policy.endTime)}`],
+          ["Policy period", `${dt(c.policy.periodFrom)} – ${dt(c.policy.periodTo)}`, { title: `${dtm(c.policy.periodFrom, p.policy.startTime)} to ${dtm(c.policy.periodTo, p.policy.endTime)}` }],
           ["IDV", inr(c.policy.idv)],
           ["NCB status", p.policy.ncbStatus],
           ["NCB %", c.policy.ncb],
