@@ -53,6 +53,12 @@ function validate(c) {
   return e;
 }
 
+// search dates are registration / loss dates – none can be in the future
+const TODAY_MAX = (() => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+})();
+
 export default function ODSearch() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -192,10 +198,10 @@ export default function ODSearch() {
               {select("status", "Claim status", ["Open", "Closed"], "Open and closed")}
               {select("loss", "Loss type", options.loss)}
               <Field id="s-from" label="Registered from">
-                <input id="s-from" type="date" value={draft.from} onChange={(e) => set("from", e.target.value)} className={INPUT} />
+                <input id="s-from" type="date" max={draft.to || TODAY_MAX} value={draft.from} onChange={(e) => set("from", e.target.value)} className={INPUT} />
               </Field>
               <Field id="s-to" label="Registered to" error={errors.to}>
-                <input id="s-to" type="date" value={draft.to} onChange={(e) => set("to", e.target.value)} aria-invalid={!!errors.to} aria-describedby={errors.to ? "s-to-err" : undefined} className={INPUT} />
+                <input id="s-to" type="date" min={draft.from || undefined} max={TODAY_MAX} value={draft.to} onChange={(e) => set("to", e.target.value)} aria-invalid={!!errors.to} aria-describedby={errors.to ? "s-to-err" : undefined} className={INPUT} />
               </Field>
             </div>
           )}

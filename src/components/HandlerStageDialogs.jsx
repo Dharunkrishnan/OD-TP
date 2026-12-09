@@ -157,7 +157,10 @@ export function SurveyReportDialog({ claim, onCancel, onDone }) {
   const [recommend, setRecommend] = useState("Repair");
   const [tried, setTried] = useState(false);
   const errors = {};
-  if (!on || on > today) errors.on = "Inspection date cannot be in the future.";
+  const minOn = claim.loss?.date || "";
+  if (!on) errors.on = "Enter the inspection date.";
+  else if (on > today) errors.on = "Inspection date can't be in the future.";
+  else if (minOn && on < minOn) errors.on = "Inspection date can't be before the date of loss.";
   if (!/^\d{1,7}$/.test(odo)) errors.odo = "Enter the odometer reading in km.";
   if (remarks.trim().length < 10) errors.remarks = "Write your observations (at least 10 characters).";
   if (!photos) errors.photos = "Upload the inspection photos before submitting the report.";
@@ -181,7 +184,7 @@ export function SurveyReportDialog({ claim, onCancel, onDone }) {
           <Label req htmlFor="sr-on">
             Inspected on
           </Label>
-          <input id="sr-on" type="date" max={today} value={on} onChange={(e) => setOn(e.target.value)} className={inputCls} aria-invalid={!!err("on")} />
+          <input id="sr-on" type="date" min={minOn || undefined} max={today} value={on} onChange={(e) => setOn(e.target.value)} className={inputCls} aria-invalid={!!err("on")} />
           <Err msg={err("on")} />
         </div>
         <div>
