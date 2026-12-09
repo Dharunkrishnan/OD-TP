@@ -6,8 +6,9 @@
 // Catalogue: 6 (policy & coverage), 8 (vehicle), 9–10 (loss & driver), 33–48 (survey),
 // 57–62 (repairer), 160 (single claim view).
 
-import { useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, ExternalLink, Pencil } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AlertTriangle, ExternalLink, Maximize2, Pencil, X } from "lucide-react";
 
 const dt = (iso) =>
   iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "–";
@@ -24,11 +25,70 @@ const TONE = { red: "text-red-700", amber: "text-amber-800", green: "text-emeral
 // fields shown before "View more" – the same in every card, so the paired cards are the same size
 const SHOW_FIRST = 4;
 
-/** One section: header (title + links) and the label / value grid. The first SHOW_FIRST fields show; the rest open with View more. */
+/** "View more" pop-up: every field of the section in three columns – label on the left, value on the right,
+ *  middle column tinted (reference: policy details pop-up). Esc, the × or a click outside closes it. */
+function DetailsDialog({ title, fields, onClose }) {
+  const box = useRef(null);
+  useEffect(() => {
+    const prev = document.activeElement;
+    box.current?.focus();
+    const key = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", key);
+    const scroll = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.body.style.overflow = scroll;
+      prev?.focus?.();
+    };
+  }, [onClose]);
+  // fill column by column (top to bottom), like the reference
+  const per = Math.ceil(fields.length / 3);
+  const cols = [0, 1, 2].map((i) => fields.slice(i * per, (i + 1) * per));
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-[6vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      {/* same chrome as the other Smart Claims dialogs: white, navy title with the teal bar, slate dividers */}
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="dd-title" className="relative flex w-full max-w-[1100px] flex-col overflow-hidden rounded-xl bg-white shadow-[0_24px_60px_rgba(11,31,58,0.3)] focus:outline-none">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
+          <h2 id="dd-title" className="flex items-center gap-2 text-[15px] font-semibold text-[#0B1F3A]">
+            <span className="h-4 w-[3px] rounded-full bg-teal-600" aria-hidden="true" />
+            {title}
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="grid h-8 w-8 flex-none place-items-center rounded-md text-slate-500 hover:bg-slate-100">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3">
+          {cols.map((col, ci) => (
+            <dl key={ci} className={`px-5 py-2.5 ${ci === 1 ? "bg-slate-50/80 md:border-x md:border-slate-200" : ""}`}>
+              {col.map(([k, v, opt = {}]) => (
+                <div key={k} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] items-start gap-4 border-b border-slate-100 py-2 last:border-0">
+                  <dt className="text-[12.5px] leading-5 text-slate-500">{k}</dt>
+                  <dd title={opt.title} className={`text-right text-[13px] font-semibold leading-5 [overflow-wrap:anywhere] ${opt.tone ? TONE[opt.tone] : "text-[#0B1F3A]"} ${opt.mono ? "tabular-nums" : ""}`}>
+                    {v ?? "–"}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ))}
+        </div>
+        <div className="flex justify-end border-t border-slate-100 bg-slate-50 px-5 py-2.5">
+          <button type="button" onClick={onClose} className="h-9 rounded-lg border border-slate-300 bg-white px-4 text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+/** One section: header (title + links) and the label / value grid. The first SHOW_FIRST fields show; View more opens all of them in a pop-up. */
 function Section({ title, items, more = [], links = [], onEdit, empty, limit = SHOW_FIRST }) {
   const [open, setOpen] = useState(false);
   const all = [...items, ...more].filter(Boolean);
-  const shown = open ? all : all.slice(0, limit);
+  const close = useCallback(() => setOpen(false), []);
+  const shown = all.slice(0, limit);
   const hidden = all.length - Math.min(limit, all.length);
   const id = `cd-${title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
   return (
@@ -53,15 +113,9 @@ function Section({ title, items, more = [], links = [], onEdit, empty, limit = S
             </button>
           )}
           {hidden > 0 && (
-            <button
-              type="button"
-              onClick={() => setOpen((v) => !v)}
-              aria-expanded={open}
-              aria-controls={`${id}-grid`}
-              className="inline-flex items-center gap-0.5 text-teal-700 hover:underline"
-            >
-              {open ? "View less" : "View more"}
-              {open ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
+            <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" className="inline-flex items-center gap-1 text-teal-700 hover:underline">
+              View more
+              <Maximize2 className="h-3 w-3" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -82,6 +136,7 @@ function Section({ title, items, more = [], links = [], onEdit, empty, limit = S
           </dl>
         )}
       </div>
+      {open && <DetailsDialog title={title} fields={all} onClose={close} />}
     </section>
   );
 }
