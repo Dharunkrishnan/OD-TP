@@ -41,7 +41,10 @@ export function teamToday() {
   const dueToday = claims.filter((c) => c.sla.status === "risk").length;
   // claims held by a handler on leave that cannot wait for their return
   const toReallocate = claims.filter((c) => leaveIds.has(c.effHandler) && (c.sla.status !== "ok" || c.dueToday));
-  const overSla = approvals.filter((a) => a.waitingHours > APPROVAL_SLA_HOURS);
+  // only claims within her ₹5 L authority are hers to decide; the rest she can only refer to the Zonal Head
+  const mine = approvals.filter((a) => a.amount <= MANAGER_AUTHORITY);
+  const referUp = approvals.length - mine.length;
+  const overSla = mine.filter((a) => a.waitingHours > APPROVAL_SLA_HOURS);
 
   const act = claims
     .filter((c) => urgency(c) < 3)
@@ -63,8 +66,9 @@ export function teamToday() {
     overdue,
     overdueTop: team.filter((h) => h.breached).sort((a, b) => b.breached - a.breached).slice(0, 2),
     dueToday,
-    approvals: approvals.length + requests.length,
+    approvals: mine.length + requests.length,
     approvalsOverSla: overSla.length,
+    approvalsReferUp: referUp,
     toReallocate: toReallocate.length,
     onLeave,
     act,

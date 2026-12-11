@@ -102,15 +102,15 @@ export default function ManagerTeamToday() {
           onClick={d.overdue ? () => navigate("/od/team-queue?show=breach") : undefined}
           title="Open the overdue claims in the Team Work Queue"
         />
-        <KpiCard label="Due today" value={d.dueToday} sub="Breach within 24 h – push today" Icon={Clock} tone="amber" onClick={d.dueToday ? () => navigate("/od/team-queue?show=risk") : undefined} title="Open the claims due today" />
+        <KpiCard label="Breach within 24 h" value={d.dueToday} sub="At risk – push before the SLA runs out" Icon={Clock} tone="amber" onClick={d.dueToday ? () => navigate("/od/team-queue?show=risk") : undefined} title="Open the claims that breach within 24 hours" />
         <KpiCard
           label="Waiting for my approval"
           value={d.approvals}
-          sub={d.approvalsOverSla ? `${d.approvalsOverSla} over SLA – decide first` : "All within the 2-day SLA"}
+          sub={`${d.approvalsOverSla ? `${d.approvalsOverSla} over SLA – decide first` : "All within the 2-day SLA"}${d.approvalsReferUp ? ` · +${d.approvalsReferUp} to refer up` : ""}`}
+          title={`Claims within your ${"₹"}5 L authority and handler requests${d.approvalsReferUp ? ` – ${d.approvalsReferUp} more are above your limit and need referring to the Zonal Claims Head` : ""}`}
           Icon={ClipboardCheck}
           tone="teal"
           onClick={d.approvals ? () => navigate("/od/approvals") : undefined}
-          title="Open Approvals"
         />
         <KpiCard
           label="Needs reallocation"
