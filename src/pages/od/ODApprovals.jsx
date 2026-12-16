@@ -99,9 +99,11 @@ function nextStep(outcome, c) {
   switch (outcome) {
     case "approved":
     case "changed":
-      return `Moves to Settlement – ${firstName(c.handler)} issues the delivery order / payment.`;
+      return c.basis === "ctl"
+        ? `Moves to total loss settlement – ${firstName(c.handler)} collects the documents${c.ctlBasis === "insurer" ? ", sells the wreck" : ""} and pays.`
+        : `Moves to Settlement – ${firstName(c.handler)} issues the delivery order / payment.`;
     case "query":
-      return `Back with ${firstName(c.handler)} as a task. Approval SLA is paused until they reply.`;
+      return `Back with ${firstName(c.handler)} as a task. The approval SLA keeps running – the clock is not paused.`;
     case "repudiated":
       return `${firstName(c.handler)} issues the repudiation letter with this reason to the insured.`;
     case "referred":
@@ -308,6 +310,39 @@ function CtlAssessment({ c }) {
   );
 }
 
+// points the checker confirms before approving a total loss
+function ctlCheckList(c) {
+  return [
+    { key: "idv", label: `IDV ${inr(c.idv)} and deductible ${inr(c.compulsoryDed)} match the policy`, sub: `Policy ${c.policyNo}` },
+    { key: "bids", label: `Wreck bids seen – highest ${inr(c.salvageValue)} used`, sub: "At least 3 bids, as-is-where-is" },
+    {
+      key: "basis",
+      label: c.ctlBasis === "insured" ? "Insured agreed in writing to net-of-salvage settlement" : "Insured hands over the wreck, RC, keys and transfer forms",
+      sub: c.ctlBasis === "insured" ? "Consent letter on file" : "Form 28 / 29 / 30 and letter of subrogation",
+    },
+    ...(c.financier ? [{ key: "fin", label: `${c.financier.name} paid first – loan outstanding ${inr(c.financier.outstanding)}`, sub: "Amount from the financier's NOC" }] : []),
+  ];
+}
+
+function MakerChecker({ c, decision }) {
+  const rows = [
+    ["Maker", `${c.handler} · Claims Handler – prepared the total loss working`],
+    ["Checker", `Priya Raghavan · OD Claims Manager${c.aboveLimit ? ` – above ₹5 L, refers to ${ZONAL_HEAD.name}` : ""}`],
+    ["Rule", "Maker and checker must be different users – the handler can't approve their own total loss"],
+    ["Status", decision ? `${OUTCOME[decision.outcome].label}${decision.checked ? ` · ${decision.checked.length} points confirmed` : ""}` : "Waiting for the checker"],
+  ];
+  return (
+    <dl className="grid gap-x-6 border-t border-slate-100 px-3 py-2 text-[12px] md:grid-cols-2">
+      {rows.map(([k, v]) => (
+        <div key={k} className="flex gap-3 py-0.5">
+          <dt className="w-16 flex-none text-slate-500">{k}</dt>
+          <dd className="text-slate-800">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /* ---------------- Decision dialog ---------------- */
 const DIALOG = {
   approved: { title: "Approve claim", button: "Approve", btnTone: "bg-emerald-700 hover:bg-emerald-800" },
@@ -338,7 +373,10 @@ function DecisionDialog({ mode, c, onCancel, onConfirm }) {
   const [reason, setReason] = useState("");
   const [remarks, setRemarks] = useState("");
   const [subjectToDocs, setSubjectToDocs] = useState(false);
+  const [ticked, setTicked] = useState({});
   const [tried, setTried] = useState(false);
+  // total loss = maker–checker: the checker confirms the maker's working point by point (catalogue 98)
+  const ctlChecks = mode === "approved" && c.basis === "ctl" ? ctlCheckList(c) : [];
   const firstRef = useRef(null);
 
   useEffect(() => {
@@ -362,6 +400,7 @@ function DecisionDialog({ mode, c, onCancel, onConfirm }) {
   const needRemarks = mode !== "approved";
   if (needRemarks && remarks.trim().length < minRemarks) errors.remarks = `Write at least ${minRemarks} characters.`;
   if (mode === "approved" && c.docsPending.length && !subjectToDocs) errors.docs = "Tick to approve subject to the pending documents, or send a query instead.";
+  if (ctlChecks.some((k) => !ticked[k.key])) errors.ctl = "Confirm each point of the maker's working, or send a query back to the handler.";
   const valid = Object.keys(errors).length === 0;
 
   function submit(e) {
@@ -374,6 +413,7 @@ function DecisionDialog({ mode, c, onCancel, onConfirm }) {
       reason: reason || null,
       remarks: remarks.trim(),
       subjectToDocs: mode === "approved" && c.docsPending.length ? c.docsPending : null,
+      ...(ctlChecks.length && { checked: ctlChecks.map((k) => k.label) }),
     });
   }
   const err = (k) => (tried ? errors[k] : null);
@@ -396,7 +436,7 @@ function DecisionDialog({ mode, c, onCancel, onConfirm }) {
               {cfg.title}
             </h2>
             <p className="truncate text-[12px] text-slate-500">
-              <span className="font-mono">{c.claimNo}</span> · {c.insured} · recommended {inr(c.amount)}
+              <span className="tabular-nums">{c.claimNo}</span> · {c.insured} · recommended {inr(c.amount)}
             </p>
           </div>
           <button type="button" onClick={onCancel} aria-label="Close" className="grid h-8 w-8 flex-none place-items-center rounded-md text-slate-500 hover:bg-slate-100">
@@ -408,8 +448,28 @@ function DecisionDialog({ mode, c, onCancel, onConfirm }) {
           {mode === "approved" && (
             <>
               <div className="rounded-lg bg-emerald-50 px-3 py-2 text-[12.5px] text-emerald-900">
-                Approve <b>{inr(c.amount)}</b> as recommended by {c.handler}.
+                Approve <b>{inr(c.amount)}</b> as recommended by {c.handler}
+                {c.basis === "ctl" ? ` – total loss, ${c.ctlBasis === "insured" ? "net of salvage" : "insurer takes salvage"}` : ""}.
               </div>
+              {ctlChecks.length > 0 && (
+                <fieldset>
+                  <legend className="mb-1 text-[12px] font-medium text-slate-700">
+                    Checker confirms <span className="font-normal text-slate-500">· maker {c.handler}</span>
+                  </legend>
+                  <div className="space-y-1">
+                    {ctlChecks.map((k) => (
+                      <label key={k.key} className="flex items-start gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-[12.5px] text-slate-800">
+                        <input type="checkbox" checked={!!ticked[k.key]} onChange={(e) => setTicked({ ...ticked, [k.key]: e.target.checked })} className="mt-0.5 h-4 w-4 accent-emerald-700" />
+                        <span>
+                          {k.label}
+                          <span className="block text-[12px] text-slate-500">{k.sub}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  {err("ctl") && <span className="mt-1 block text-[12px] text-red-700">{err("ctl")}</span>}
+                </fieldset>
+              )}
               {c.reserveShort && (
                 <p className="flex gap-2 text-[12px] text-slate-700">
                   <Info className="mt-0.5 h-3.5 w-3.5 flex-none text-slate-500" aria-hidden="true" />
@@ -556,6 +616,7 @@ const slaState = (c) => (c.overSla ? "over" : c.waitingHours > APPROVAL_SLA_HOUR
 
 function ApprovalsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const [decisions, setDecisions] = useState(readDecisions);
   const [reqs, setReqs] = useState(listHandlerRequests);
@@ -624,12 +685,12 @@ function ApprovalsPage() {
     auditLog("HANDLER_REQUEST_DECISION", { claimNo: r.claimNo, kind: r.kind, approve, remarks });
     setReqs(listHandlerRequests());
     setParams({ tab: "requests" }, { replace: true });
-    flash(`${r.claimNo} · ${REQUEST_KIND[r.kind].label} ${approve ? "approved" : "not approved"}`, `${r.handler.split(" ")[0]} sees the outcome on the claim.`);
+    flash(`${r.claimNo} · ${REQUEST_KIND[r.kind].label} ${!approve ? "returned" : r.theft?.aboveManager ? "referred to the Zonal Head" : "approved"}`, `${r.handler.split(" ")[0]} sees the outcome on the claim.`);
   }
 
   function confirmDecision(d) {
     const c = selected;
-    const rec = { ...d, at: new Date().toISOString() };
+    const rec = { ...d, by: user?.name || "Priya Raghavan", at: new Date().toISOString() };
     const next = { ...decisions, [c.claimNo]: rec };
     setDecisions(next);
     saveDecisions(next);
@@ -704,7 +765,7 @@ function ApprovalsPage() {
       case "claim":
         return (
           <span className="flex items-center gap-1">
-            <span className="font-mono font-semibold text-teal-800">{c.claimNo}</span>
+            <span className="tabular-nums font-semibold text-teal-800">{c.claimNo}</span>
             {c.basis === "ctl" && <span title="Total loss" className="rounded bg-slate-100 px-1 text-[10.5px] font-bold leading-4 text-slate-700">TL</span>}
           </span>
         );
@@ -735,7 +796,7 @@ function ApprovalsPage() {
   const reqCell = (key, r) => {
     switch (key) {
       case "claim":
-        return <span className="font-mono font-semibold text-teal-800">{r.claimNo}</span>;
+        return <span className="tabular-nums font-semibold text-teal-800">{r.claimNo}</span>;
       case "vehicle":
         return r.regNo;
       case "insured":
@@ -962,6 +1023,7 @@ function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, 
   const headroom = MANAGER_AUTHORITY - c.amount;
   const [infoOpen, setInfoOpen] = useState(false);
   const [tab, setTab] = useState("assessment");
+  const reply = !decision ? readStore(KEYS.replies)[c.claimNo] : null;
   const st = slaState(c);
   const tatTone = { over: "text-red-700", near: "text-amber-700", ok: "text-emerald-700" }[st];
   const left = APPROVAL_SLA_HOURS - c.waitingHours;
@@ -1009,11 +1071,11 @@ function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, 
               <span className="rounded-md border border-teal-600/40 bg-teal-50 px-1.5 text-[11.5px] font-semibold leading-5 text-teal-800">{c.lossType}</span>
             </p>
             <p className="mt-0.5 truncate text-[12px] text-slate-600" title={`${c.regNo} · ${c.vehicle}`}>
-              <span className="font-mono font-semibold text-slate-800">{c.regNo}</span> · {c.vehicle}
+              <span className="tabular-nums font-semibold text-slate-800">{c.regNo}</span> · {c.vehicle}
             </p>
           </div>
           <HeadCol label="Policy number">
-            <p className="truncate font-mono text-[12.5px] font-semibold text-slate-900" title={c.policyNo}>
+            <p className="truncate tabular-nums text-[12.5px] font-semibold text-slate-900" title={c.policyNo}>
               {c.policyNo}
             </p>
             <p className="mt-0.5 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-[12px] text-slate-600">
@@ -1118,6 +1180,7 @@ function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, 
                 >
                   <ShieldX className="h-4 w-4" aria-hidden="true" /> Repudiate
                 </button>
+                {c.basis !== "ctl" && (
                 <button
                   type="button"
                   onClick={() => onDecide("changed")}
@@ -1125,6 +1188,7 @@ function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, 
                 >
                   <PenLine className="h-4 w-4" aria-hidden="true" /> Approve with change
                 </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onDecide("approved")}
@@ -1148,7 +1212,7 @@ function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, 
                     <I className="h-3 w-3" />
                   </span>
                   <dt className="text-[12px] text-slate-500">{it.label}</dt>
-                  <dd className={`truncate text-[12.5px] text-slate-800 ${it.mono ? "font-mono text-[12px]" : ""}`} title={it.value || undefined}>
+                  <dd className={`truncate text-[12.5px] text-slate-800 ${it.mono ? "tabular-nums text-[12px]" : ""}`} title={it.value || undefined}>
                     {it.value || "–"}
                   </dd>
                 </div>
@@ -1205,7 +1269,14 @@ function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, 
         <div className="p-3">
           {tab === "assessment" && (
             <Section title={c.basis === "ctl" ? "Total loss settlement" : "Assessment"} right={<span className="truncate text-[12px] text-slate-500">Surveyor {c.surveyor} · {fmtDate(c.surveyDate)}</span>}>
-              {c.basis === "ctl" ? <CtlAssessment c={c} /> : <PartialAssessment c={c} />}
+              {c.basis === "ctl" ? (
+                <>
+                  <CtlAssessment c={c} />
+                  <MakerChecker c={c} decision={decision} />
+                </>
+              ) : (
+                <PartialAssessment c={c} />
+              )}
             </Section>
           )}
           {tab === "checks" && (
@@ -1248,6 +1319,12 @@ function Detail({ c, decision, readOnly, onBack, onEdit, onOpenClaim, onDecide, 
           )}
           {tab === "note" && (
             <Section title="Handler's recommendation" right={<span className="text-[12px] text-slate-500">{c.handler} · {waitLabel(c.waitingHours)} ago</span>}>
+              {reply && (
+                <p className="mx-3 mt-2.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-[12.5px] text-violet-900">
+                  <b>Resubmitted {fmtTime(reply.at)}</b>
+                  {reply.query ? ` – after your query "${reply.query}"` : ""}: {reply.reply}
+                </p>
+              )}
               <p className="px-3 py-2.5 text-[13px] leading-relaxed text-slate-700">{c.handlerNote}</p>
             </Section>
           )}

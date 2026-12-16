@@ -3,12 +3,14 @@
 //   REPUDIATION – Close without payment → repudiation (catalogue 131)
 //   REOPEN      – Reopen a closed claim (catalogue 134)
 //   RESERVE     – Reserve increase above the handler's ₹1 L authority (catalogue 19)
+//   THEFT       – Theft settlement on IDV (maker–checker, catalogue 98 / 111) – above ₹5 L the manager refers it on
 // Built from the claim status and claim work stores (sessionStorage) – no copy is kept.
 // Replace with: GET /od/manager/handler-requests · POST /od/manager/handler-requests/:id/decision
 
 import { getClaimDetail } from "./odClaimDetail";
 import { readStatusAll, writeStatus } from "./claimStatus";
 import { readWorkAll, writeWork, EMPTY_WORK, nowStamp, MANAGER, HANDLER } from "./claimWork";
+import { theftState, MANAGER_LIMIT } from "./theftSettlement";
 
 const BY = `${MANAGER} (Claims Manager)`;
 
@@ -16,6 +18,7 @@ export const REQUEST_KIND = {
   REPUDIATION: { label: "Repudiation", tone: "bg-red-50 text-red-800 ring-red-200" },
   REOPEN: { label: "Reopen", tone: "bg-indigo-50 text-indigo-800 ring-indigo-200" },
   RESERVE: { label: "Reserve increase", tone: "bg-amber-50 text-amber-900 ring-amber-200" },
+  THEFT: { label: "Theft settlement", tone: "bg-sky-50 text-sky-900 ring-sky-200" },
 };
 
 const CLOSED_LABEL = { WITHDRAWN: "Withdrawn", CLOSED: "Closed without payment", NBNR_CLOSED: "NBNR closed", REPUDIATED: "Repudiated" };
@@ -71,6 +74,29 @@ export function listHandlerRequests() {
       assessed: c.survey?.assessed ?? null,
     });
   });
+  Object.entries(work).forEach(([claimNo, w]) => {
+    const q = w.theft?.request;
+    if (!q || q.status !== "PENDING") return;
+    const c = getClaimDetail(claimNo);
+    if (!c) return;
+    const t = theftState(c, w.theft);
+    out.push({
+      id: `THEFT-${claimNo}`,
+      kind: "THEFT",
+      claimNo,
+      insured: c.insured,
+      regNo: c.regNo,
+      vehicle: c.vehicle.makeModel,
+      lossType: c.lossType,
+      reserve: t.amount,
+      handler: HANDLER,
+      reason: q.resubmitted ? "Resubmitted after your query" : "Theft settlement on IDV – police non-traceable report received",
+      remarks: q.note,
+      raisedOn: q.at,
+      theft: t,
+      policyNo: c.policy.policyNo,
+    });
+  });
   return out.sort((a, b) => (a.raisedOn > b.raisedOn ? 1 : -1));
 }
 
@@ -98,6 +124,25 @@ export function decideHandlerRequest(req, approve, remarks) {
     writeWork(req.claimNo, next);
     return;
   }
+  if (req.kind === "THEFT") {
+    const w = { ...EMPTY_WORK, ...readWorkAll()[req.claimNo] };
+    const q = w.theft.request;
+    const refer = approve && req.reserve > MANAGER_LIMIT;
+    const status = !approve ? "RETURNED" : refer ? "REFERRED" : "APPROVED";
+    const amt = `₹${req.reserve.toLocaleString("en-IN")}`;
+    writeWork(req.claimNo, {
+      ...w,
+      theft: { ...w.theft, request: { ...q, status, by: MANAGER, decidedAt: stamp.date, remarks } },
+      events: [
+        ev(
+          status === "APPROVED" ? "Theft settlement approved" : status === "REFERRED" ? "Theft settlement referred" : "Theft settlement returned",
+          status === "APPROVED" ? `${amt} on IDV${remarks ? ` – ${remarks}` : ""}` : status === "REFERRED" ? `${amt} – above ₹5 L, referred to R. Venkatesh (Zonal Claims Head)${remarks ? ` – ${remarks}` : ""}` : remarks
+        ),
+        ...w.events,
+      ],
+    });
+    return;
+  }
   const r = readStatusAll()[req.claimNo];
   if (!r) return;
   let next;
@@ -115,7 +160,7 @@ export function decideHandlerRequest(req, approve, remarks) {
 
 /** Manager decisions on the handler's requests (newest first) – shown on the handler's My Day.
  *  Read back from the claim timelines, so nothing extra is stored. */
-const APPROVED_EVENTS = ["Repudiation approved", "Claim reopened", "Reserve increase approved"];
+const APPROVED_EVENTS = ["Repudiation approved", "Claim reopened", "Reserve increase approved", "Theft settlement approved"];
 export function managerDecisions() {
   const out = [];
   const add = (claimNo, e) => {

@@ -20,6 +20,7 @@ export const KEYS = {
   moves: "smartclaims-team-moves", // reallocations: { claimNo: { to, from, at, reason } }
   decisions: "smartclaims-approval-decisions", // approvals: { claimNo: { outcome, amount, at, … } }
   escalations: "smartclaims-escalation-updates", // escalations: { id: { status, outcome, history } }
+  replies: "smartclaims-approval-replies", // handler resubmitted after a query: { claimNo: { reply, at, query } }
 };
 export function readStore(key) {
   try {

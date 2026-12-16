@@ -18,8 +18,12 @@
 //                 stepsTitle – caption above the stepper (default "Claim lifecycle")
 //                 onBack     – runs instead of navigating to backTo (e.g. to confirm leaving)
 //                 step.onClick / step.disabled – makes a step clickable; step.selected – highlights it
+//                 step.checks – { rows: [{ label, status, note }], done, total }: the stage's checklist
+//                   (Verified / Completed / In progress / Pending / Issue / Not needed). Expanded rail: shown
+//                   under the selected stage with "done/total"; collapsed rail: listed in the hover tooltip.
 
 import { useEffect, useRef, useState } from "react";
+import { Check as CheckIcon, Clock3, CircleDot, AlertTriangle, Minus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import NotificationsPopover from "../NotificationsPopover";
 import { NOTIFICATIONS } from "../../data/notifications";
@@ -91,6 +95,49 @@ function readCollapsed() {
   } catch {
     return true;
   }
+}
+
+// checklist status inside the dark rail: icon + colour per status (text is always shown too)
+const CHECK_TONE = {
+  Verified: { Icon: CheckIcon, cls: "text-teal-300" },
+  Completed: { Icon: CheckIcon, cls: "text-teal-300" },
+  "In progress": { Icon: CircleDot, cls: "text-amber-300" },
+  Pending: { Icon: Clock3, cls: "text-slate-400" },
+  Issue: { Icon: AlertTriangle, cls: "text-red-300" },
+  "Not needed": { Icon: Minus, cls: "text-slate-400" },
+};
+function CheckRows({ rows, compact }) {
+  return (
+    <ul className={compact ? "mt-1 space-y-1" : "mt-1.5 space-y-1 border-l border-white/10 pl-2"}>
+      {rows.map((r) => {
+        const { Icon, cls } = CHECK_TONE[r.status] || CHECK_TONE.Pending;
+        return (
+          <li key={r.label} className="flex items-start gap-1.5 text-[12px] leading-snug">
+            <Icon className={`mt-0.5 h-3.5 w-3.5 flex-none ${cls}`} aria-hidden="true" />
+            {compact ? (
+              // tooltip (wide): label + note on the left, status on the right
+              <>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-slate-200">{r.label}</span>
+                  {r.note && <span className="block truncate text-[11px] text-slate-400">{r.note}</span>}
+                </span>
+                <span className={`flex-none text-[11px] font-semibold ${cls}`}>{r.status}</span>
+              </>
+            ) : (
+              // expanded rail (narrow): label, then status and note on the line below
+              <span className="min-w-0 flex-1">
+                <span className="block text-slate-200">{r.label}</span>
+                <span className="block truncate text-[11px]" title={r.note || undefined}>
+                  <span className={`font-semibold ${cls}`}>{r.status}</span>
+                  {r.note && <span className="text-slate-400"> · {r.note}</span>}
+                </span>
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** Tooltip shown to the right of an icon when the sidebar is collapsed (desktop). */
@@ -307,7 +354,7 @@ export default function ODShell({ active = "dashboard", title, subtitle, headerS
                     ? "text-amber-300"
                     : st.state === "active"
                     ? "text-teal-200"
-                    : "text-slate-500";
+                    : "text-slate-400";
                 const clickable = !!st.onClick && !st.disabled;
                 const Row = st.onClick ? "button" : "div";
                 return (
@@ -325,7 +372,7 @@ export default function ODShell({ active = "dashboard", title, subtitle, headerS
                               setMobileNav(false);
                               st.onClick();
                             },
-                            "aria-label": c ? `${st.label}: ${st.status}` : undefined,
+                            "aria-label": c ? `${st.label}: ${st.status}${st.checks?.total ? ` · ${st.checks.done} of ${st.checks.total} checks done` : ""}` : undefined,
                           }
                         : {})}
                       // No box behind the row: the box also covered the connector line and looked shifted below the step.
@@ -344,12 +391,15 @@ export default function ODShell({ active = "dashboard", title, subtitle, headerS
                             : ""
                         }`}
                         role={c ? "img" : undefined}
-                        aria-label={c ? `${st.label}: ${st.status}` : undefined}
+                        aria-label={c ? `${st.label}: ${st.status}${st.checks?.total ? ` · ${st.checks.done} of ${st.checks.total} checks done` : ""}` : undefined}
                       >
                         {/* stage icon when the page gives one (Claim 360); done stages get a small tick badge */}
                         {st.icon ? (
                           <>
                             <st.icon className="h-4 w-4" aria-hidden="true" />
+                            {st.checks?.rows.some((r) => r.status === "Issue") && (
+                              <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[#0B1F3A]" aria-hidden="true" />
+                            )}
                             {st.state === "done" && (
                               <span className="absolute -bottom-0.5 -right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-white text-teal-700 ring-1 ring-teal-500">
                                 <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />
@@ -375,18 +425,42 @@ export default function ODShell({ active = "dashboard", title, subtitle, headerS
                       }`}
                     >
                       <span
-                        className={`block text-[13px] font-semibold ${
+                        className={`flex items-baseline justify-between gap-2 text-[13px] font-semibold ${
                           st.state === "todo" ? "text-slate-400" : "text-white"
                         }`}
                       >
-                        {st.label}
+                        <span className="min-w-0 truncate">{st.label}</span>
+                        {st.checks?.total > 0 && (
+                          <span className={`flex-none text-[12px] tabular-nums ${st.checks.done === st.checks.total ? "text-teal-300" : st.state === "todo" ? "text-slate-400" : "text-slate-300"}`}>
+                            {st.checks.done}/{st.checks.total}
+                          </span>
+                        )}
                       </span>
                       <span className={`block text-[12px] ${statusCls}`}>{st.status}</span>
+                      {st.selected && st.checks?.rows.length > 0 && <CheckRows rows={st.checks.rows} />}
                     </span>
                     </Row>
-                    <Tip show={c}>
-                      {st.label} · {st.status}
-                    </Tip>
+                    {st.checks?.rows.length > 0 ? (
+                      c && (
+                        <span
+                          role="tooltip"
+                          className="pointer-events-none absolute left-full top-0 z-50 ml-3 hidden w-72 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg group-hover:block group-focus-within:block"
+                        >
+                          <span className="flex items-baseline justify-between gap-2 font-semibold">
+                            <span>{st.label}</span>
+                            <span className="tabular-nums text-slate-300">
+                              {st.checks.done}/{st.checks.total} done
+                            </span>
+                          </span>
+                          <span className="block text-[11px] text-slate-400">{st.status}</span>
+                          <CheckRows rows={st.checks.rows} compact />
+                        </span>
+                      )
+                    ) : (
+                      <Tip show={c}>
+                        {st.label} · {st.status}
+                      </Tip>
+                    )}
                   </li>
                 );
               })}

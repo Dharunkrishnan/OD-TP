@@ -54,7 +54,7 @@ export const APPROVALS = [
   { claimNo: "OD/CHN/26/004102", handler: "Meena Sundaram", insured: "R. Lalitha", lossType: "Flood – CAT", amount: 346000, waitingHours: 20 },
   { claimNo: "OD/CHN/26/004417", handler: "Karthik Subramanian", insured: "L. Priyadharshini", lossType: "Total loss / CTL", amount: 485000, waitingHours: 30 },
   { claimNo: "OD/CHN/26/004215", handler: "Divya Ramesh", insured: "K. Mohan", lossType: "Fire", amount: 264000, waitingHours: 9 },
-  { claimNo: "OD/CHN/26/004410", handler: "Karthik Subramanian", insured: "T. Muthukumar", lossType: "Total loss / CTL", amount: 612000, waitingHours: 26 },
+  { claimNo: "OD/CHN/26/004410", handler: "Karthik Subramanian", insured: "T. Muthukumar", lossType: "Total loss / CTL", amount: 494000, waitingHours: 26 },
   { claimNo: "OD/CHN/26/004424", handler: "Karthik Subramanian", insured: "G. Saravanan", lossType: "Total loss / CTL", amount: 734000, waitingHours: 14 },
 ].sort((a, b) => b.waitingHours - a.waitingHours);
 
@@ -63,7 +63,7 @@ export const WATCHLIST = [
   { claimNo: "OD/CHN/26/004077", handler: "Arvind Kumar", insured: "V. Narayanan", reserve: 910000, reason: "Total loss above ₹5 L", kind: "value" },
   { claimNo: "OD/CHN/26/004533", handler: "Karthik Subramanian", insured: "P. Gayathri", reserve: 845000, reason: "Theft within 30 days of policy start", kind: "fraud" },
   { claimNo: "OD/CHN/26/004424", handler: "Karthik Subramanian", insured: "G. Saravanan", reserve: 734000, reason: "Total loss above ₹5 L", kind: "value" },
-  { claimNo: "OD/CHN/26/004445", handler: "Karthik Subramanian", insured: "B. Karthikeyan", reserve: 690000, reason: "Theft · with SIU", kind: "fraud" },
+  { claimNo: "OD/CHN/26/004445", handler: "Karthik Subramanian", insured: "B. Karthikeyan", reserve: 482000, reason: "Theft · with SIU", kind: "fraud" },
   { claimNo: "OD/CHN/26/003955", handler: "Rahul Menon", insured: "J. Kavitha", reserve: 221000, reason: "Repeat claim within 6 months", kind: "fraud" },
   { claimNo: "NB/CHN/26/000191", handler: "Karthik Subramanian", insured: "A. Fathima", reserve: 88400, reason: "Late intimation (9 days)", kind: "late" },
 ];

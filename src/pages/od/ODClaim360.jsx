@@ -61,6 +61,13 @@ import ClaimTimeline from "../../components/ClaimTimeline";
 import { claimJourney } from "../../data/claimJourney";
 import { useClaimStatus, effectiveState } from "../../data/claimStatus";
 import { useClaimWork, reserveVariance, newId, isoToday, nowStamp, HANDLER, MANAGER, NOTE_VISIBILITY } from "../../data/claimWork";
+import TotalLossPanel, { SalvageDialog, DischargeDialog, ResubmitDialog } from "../../components/TotalLossPanel";
+import { ctlState } from "../../data/ctlSettlement";
+import { theftState } from "../../data/theftSettlement";
+import { stageChecklist } from "../../data/claimChecklist";
+import TheftPanel, { InvestigationDialog, NtrDialog, SendTheftDialog, TracedDialog } from "../../components/TheftPanel";
+import { getApproval, ZONAL_HEAD } from "../../data/odApprovalsMock";
+import { KEYS, readStore, saveStore } from "../../data/odManagerData";
 import SettlementPanel, { InvoiceDialog, PayeeDialog, ConsentDialog, DeliveryDialog, WorkingSheetDialog } from "../../components/SettlementPanel";
 import { settlementState, INVOICE_TOLERANCE_PCT } from "../../data/claimSettlement";
 import { ReserveDialog, VarianceBanner, QueryDialog, ReplyDialog, QueriesPanel, UploadDialog, RejectDocDialog } from "../../components/ClaimWorkDialogs";
@@ -805,8 +812,8 @@ function StageView({ c, index, label, documents, timeline, journey = [], onBack,
             ["Total loss – net of salvage", inrAmt(a.netOfSalvage)],
             ["Total loss – insurer takes salvage", `${inrAmt(a.withSalvage)} less wreck sale ${inrAmt(a.best)}`],
             ["Recommended", a.recommended, { strong: true }],
-            ["Saving vs repair", inrAmt(a.repairCost - a.netOfSalvage)],
-            ["Approval", "Claims Approver decides the settlement type – Decision stage"],
+            ["Saving vs repair", inrAmt(a.repairCost - a.net)],
+            ["Approval", "OD Claims Manager checks and approves the total loss – Decision stage (maker–checker)"],
           ],
         },
         {
@@ -814,9 +821,16 @@ function StageView({ c, index, label, documents, timeline, journey = [], onBack,
           items: [
             ["IDV", inrAmt(c.policy.idv)],
             ["Less compulsory deductible", `– ${inrAmt(c.policy.compulsoryDeductible)}`],
-            ["Less wreck value (insured keeps wreck)", `– ${inrAmt(a.best)}`],
-            ["Net payable – net of salvage", inrAmt(a.netOfSalvage), { strong: true }],
-            ["Alternative – insurer takes wreck", `${inrAmt(a.withSalvage)} · RC, keys and Form 28/29/30 handed over`],
+            ...(a.settleBasis === "insurer"
+              ? [
+                  ["Net payable – insurer takes the wreck", inrAmt(a.withSalvage), { strong: true }],
+                  ["Wreck", `Sold by the insurer to the highest bidder (${inrAmt(a.best)}) – recovery · RC, keys and Form 28/29/30 handed over`],
+                ]
+              : [
+                  ["Less wreck value (insured keeps wreck)", `– ${inrAmt(a.best)}`],
+                  ["Net payable – net of salvage", inrAmt(a.netOfSalvage), { strong: true }],
+                  ["Alternative – insurer takes wreck", `${inrAmt(a.withSalvage)} · RC, keys and Form 28/29/30 handed over`],
+                ]),
             ["Depreciation", "Not applicable – settled on IDV"],
             ["Financier", c.policy.financier ? `${c.policy.financier} – paid first up to the loan outstanding (NOC needed)` : "None"],
           ],
@@ -831,8 +845,19 @@ function StageView({ c, index, label, documents, timeline, journey = [], onBack,
           title: "Investigation outcome",
           items: [
             ["Investigator", sv.surveyor ? sv.surveyor.name : "–"],
-            ["Investigation report", fraud ? "Received – red flags, referred to SIU" : "✓ Received – theft genuine, no adverse findings"],
-            ["Police final report (non-traceable)", docState(doc("Non-traceable report (police)"))],
+            [
+              "Investigation report",
+              c.theft?.final
+                ? c.theft.final.outcome === "genuine"
+                  ? `✓ Genuine theft · ${dt(c.theft.final.on)} – ${c.theft.final.text}`
+                  : `Red flags · ${dt(c.theft.final.on)} – with SIU`
+                : c.theft
+                  ? "Awaited"
+                  : fraud
+                    ? "Received – red flags, referred to SIU"
+                    : "✓ Received – theft genuine, no adverse findings",
+            ],
+            ["Police final report (non-traceable)", c.theft?.ntr ? `✓ Accepted ${dt(c.theft.ntr.accepted)} · ${c.theft.ntr.court}` : c.theft ? "Awaited" : docState(doc("Non-traceable report (police)"))],
             ["Delay in intimation", `${c.loss.intimationDelayDays} day(s)${c.loss.intimationDelayDays > 2 ? " – explained in claim form" : " – within norms"}`],
           ],
         },
@@ -880,7 +905,7 @@ function StageView({ c, index, label, documents, timeline, journey = [], onBack,
     const amount = inrAmt(d.amount);
     const comment =
       d.kind === "ctl"
-        ? `CBA accepted – total loss net of salvage is ${inrAmt(a ? a.repairCost - a.netOfSalvage : null)} cheaper than repair. Settle on net of salvage.`
+        ? `CBA accepted – total loss is ${inrAmt(a ? a.repairCost - a.net : null)} cheaper than repair. Settle ${a?.settleBasis === "insurer" ? "on IDV less deductible – insurer takes and sells the wreck" : "net of salvage – insured keeps the wreck"}.`
         : d.kind === "theft"
           ? "Investigation report and police final report on file. Settle at IDV less compulsory deductible."
           : "Assessment checked against estimate and photos. Depreciation and deductibles as per policy. Approved as assessed.";
@@ -949,7 +974,7 @@ function StageView({ c, index, label, documents, timeline, journey = [], onBack,
         title: "Settlement type decision",
         items: [
           ["CBA recommendation", a?.recommended || "–"],
-          ["Approved basis", "Total loss – net of salvage (insured keeps the wreck)", { strong: true }],
+          ["Approved basis", a?.settleBasis === "insurer" ? "Total loss – insurer takes salvage (wreck sold by the insurer)" : "Total loss – net of salvage (insured keeps the wreck)", { strong: true }],
           ["Net payable", amount, { strong: true }],
           a && ["Wreck value used", `${inrAmt(a.best)} – highest auction quote`],
           c.policy.financier && ["Financier", `${c.policy.financier} – paid first up to the loan outstanding`],
@@ -1046,7 +1071,11 @@ function ClaimPage() {
 
   const [tab, setTab] = useState("details");
   const [timelineView, setTimelineView] = useState("journey"); // Timeline tab: claim journey | all activity (audit trail)
-  const [viewStage, setViewStage] = useState(null); // index of a completed lifecycle stage being viewed, or null
+  // index of a completed lifecycle stage being viewed, or null – kept per claim, so opening another claim
+  // (search, notifications) starts on its current stage instead of the stage viewed on the previous one
+  const [viewRec, setViewRec] = useState(null);
+  const viewStage = viewRec && viewRec.id === id ? viewRec.i : null;
+  const setViewStage = (i) => setViewRec(i === null ? null : { id, i });
   const [toast, setToast] = useState("");
   const [modal, setModal] = useState(null); // "note" | "docs"
   // Activity drawer (right): Notes · Timeline · Checks – closed by default, remembered between claims
@@ -1151,7 +1180,30 @@ function ClaimPage() {
       }
     : null;
   const flowSelfApproved = flow.decision?.type === "self";
-  const settleBase = flowSelfApproved
+  // ---- the manager's decision on a claim in the approval file (Approvals page, maker–checker) ----
+  // approved → settlement (total loss: total-loss steps; otherwise repair / DO) · query → back with the
+  // handler · referred → Zonal Claims Head · repudiated → handler issues the letter
+  const isCtl = base.lossType === "Total loss / CTL";
+  const isTheft = base.lossType === "Theft";
+  const apFile = getApproval(base.claimNo);
+  const mgrRaw = apFile && st.stage === "Approval" ? readStore(KEYS.decisions)[base.claimNo] || null : null;
+  const mgrDec = mgrRaw ? { ...mgrRaw, by: mgrRaw.by || MANAGER } : null;
+  const mgrApproved = !!mgrDec && ["approved", "changed"].includes(mgrDec.outcome);
+  const mgrRepair = mgrApproved && !isCtl;
+  // checker is always the manager; above her ₹5 L authority she refers it on to the Zonal Claims Head
+  const checker = { name: MANAGER, role: "OD Claims Manager", referTo: apFile && apFile.amount > MANAGER_AUTHORITY ? ZONAL_HEAD : null };
+  const decStamp = mgrDec?.at ? new Date(mgrDec.at) : null;
+  const decDate = decStamp ? `${decStamp.getFullYear()}-${String(decStamp.getMonth() + 1).padStart(2, "0")}-${String(decStamp.getDate()).padStart(2, "0")}` : null;
+  const decTime = decStamp ? decStamp.toTimeString().slice(0, 5) : null;
+  const settleBase = mgrRepair && !flowSelfApproved
+    ? {
+        ...base,
+        stage: "Repair / DO",
+        nextAction: "Track repair progress",
+        survey: { ...base.survey, netLiability: mgrDec.amount ?? base.survey.netLiability },
+        timeline: [{ date: decDate, time: decTime, event: "Approved", by: mgrDec.by, detail: mgrDec.remarks || "" }, ...base.timeline],
+      }
+    : flowSelfApproved
     ? {
         ...base,
         stage: "Repair / DO",
@@ -1160,13 +1212,14 @@ function ClaimPage() {
         timeline: [{ date: flow.decision.on, time: flow.decision.time, event: "Repair authorised", by: flow.decision.by, detail: "" }, ...base.timeline],
       }
     : base;
-  const settle = ["Repair / DO", "Payment"].includes(settleBase.stage) ? settlementState(settleBase, work.settlement || {}) : null;
+  // a total loss has no repair, invoice, re-inspection or delivery order – it gets the total-loss steps instead
+  const settle = !isCtl && ["Repair / DO", "Payment"].includes(settleBase.stage) ? settlementState(settleBase, work.settlement || {}) : null;
   const stage0 = surveyed ? "Survey pending" : settled ? "Closed" : settle?.payment && settleBase.stage === "Repair / DO" ? "Payment" : st.stage;
   const EARLY = ["Registered", "Survey pending", "Assessment", "Documents pending", "Approval"];
   const flowStage =
     st.closed || st.waiting || !EARLY.includes(stage0)
       ? null
-      : flowSelfApproved
+      : flowSelfApproved || mgrRepair
         ? settle?.payment
           ? "Payment"
           : "Repair / DO"
@@ -1193,7 +1246,7 @@ function ClaimPage() {
   // Reserve revised in this session (catalogue 19) – latest revision is the current reserve
   const revised = work.revisions.length > 0;
   const flowChanged = !!(flowStage || fa || flow.siu || flow.report);
-  const c =
+  const c0 =
     stage === base.stage && lifecycle === base.lifecycle && !released && !surveyed && !revised && !flowChanged
       ? base
       : {
@@ -1243,6 +1296,51 @@ function ClaimPage() {
             ],
           }),
         };
+  // manager's decision shown on the claim (status card, pending with, next action)
+  const mgrPatch = st.closed && ((isCtl && apFile) || isTheft)
+    ? // total loss / theft settled: nothing pending, and the policy ends with the loss of the vehicle
+      { pendingWith: "None – closed", policy: { ...c0.policy, status: settled ? (isTheft ? "Ended – theft" : "Ended – total loss") : c0.policy.status } }
+    : !mgrDec || st.closed
+    ? null
+    : mgrApproved
+      ? {
+          status: "Approved",
+          statusBy: mgrDec.by,
+          statusNote: mgrDec.remarks || "",
+          ...(isCtl && {
+            stage: "Payment",
+            lifecycle: { ...STAGE_TO_STEP.Payment, note: "Total loss settlement" },
+            pendingWith: "Me (handler)",
+            nextAction: "Total loss settlement – documents, salvage, payment",
+            sla: { status: "ok", label: "2 d left" },
+          }),
+        }
+      : mgrDec.outcome === "query"
+        ? { status: "Returned", statusBy: mgrDec.by, statusNote: mgrDec.reason, pendingWith: "Me (handler)", nextAction: isCtl ? "Correct and resubmit the total loss" : "Reply to the manager's query" }
+        : mgrDec.outcome === "referred"
+          ? { status: "Referred", statusBy: mgrDec.by, statusNote: ZONAL_HEAD.name, pendingWith: ZONAL_HEAD.role, nextAction: `Await decision – ${ZONAL_HEAD.name}` }
+          : { status: "Repudiated", statusBy: mgrDec.by, statusNote: mgrDec.reason, pendingWith: "Me (handler)", nextAction: "Issue the repudiation letter" };
+  const c1 = mgrPatch ? { ...c0, ...mgrPatch } : c0;
+  // theft (whole vehicle): where it stands drives the stage, pending with and next action (data/theftSettlement.js)
+  const th = isTheft ? theftState(c1, work.theft || {}) : null;
+  const thPatch = (() => {
+    if (!th || st.closed) return null;
+    const life = (s, note) => ({ ...STAGE_TO_STEP[s], ...(note && { note }) });
+    const rq = th.request;
+    if (th.traced && !th.paid) return { pendingWith: "Me (handler)", nextAction: "Release the vehicle to the insured and close the theft claim" };
+    if (rq?.status === "APPROVED")
+      return { stage: "Payment", lifecycle: life("Payment", "Theft settlement"), status: "Approved", statusBy: rq.by, statusNote: rq.remarks || "", pendingWith: "Me (handler)", nextAction: th.payment ? "Await UTR from Finance" : "Transfer documents, payees, discharge voucher, payment", sla: { status: "ok", label: "2 d left" } };
+    if (rq?.status === "PENDING") return { stage: "Approval", lifecycle: life("Approval"), status: rq.resubmitted ? "Resubmitted" : "Sent for approval", statusBy: MANAGER, statusNote: "", pendingWith: `${MANAGER} (Claims Manager)`, nextAction: "Await approval" };
+    if (rq?.status === "REFERRED") return { stage: "Approval", lifecycle: life("Approval"), status: "Referred", statusBy: rq.by, statusNote: ZONAL_HEAD.name, pendingWith: ZONAL_HEAD.role, nextAction: `Await decision – ${ZONAL_HEAD.name}` };
+    if (rq?.status === "RETURNED") return { stage: "Approval", lifecycle: life("Approval", "Returned to handler"), status: "Returned", statusBy: rq.by, statusNote: rq.remarks, pendingWith: "Me (handler)", nextAction: "Correct and resubmit the theft settlement" };
+    if (th.final?.outcome === "redflags") return { stage: "Assessment", lifecycle: life("Assessment", "With SIU"), pendingWith: "SIU", nextAction: "SIU investigation – can't be settled" };
+    if (th.final) return { stage: "Assessment", lifecycle: life("Assessment"), pendingWith: th.ntr ? "Me (handler)" : "Police (non-traceable report)", nextAction: th.ntr ? "Send the theft settlement for approval" : "Await the police non-traceable report" };
+    if (th.prelim) return { nextAction: "Await the final investigation report" };
+    return null;
+  })();
+  const c = th ? { ...c1, ...thPatch, theft: th } : c1;
+  // total loss: where the settlement stands (data/ctlSettlement.js) – shown for the claim's whole life after approval
+  const tl = isCtl && apFile ? ctlState(c, apFile, mgrDec || (st.closed ? readStore(KEYS.decisions)[base.claimNo] : null), work.ctl || {}) : null;
   const active = !st.closed && !st.waiting; // closed / waiting for approval → only notes allowed
   // Documents: claim data + this session's requests, uploads and verification (catalogue 153, 154)
   // Past the Assessment step (Approval, Repair / DO, Payment, Closed) the documents received earlier were already verified
@@ -1258,7 +1356,11 @@ function ClaimPage() {
   const requestable = documents.filter((d) => d.status === "Not yet due");
   const openQueries = work.queries.filter((q) => q.status === "OPEN");
   // Payments: the handler's payment request replaces the demo row once raised in this session
-  const payments = settle?.payment
+  const payments = th?.payment
+    ? th.split.map((p) => ({ date: th.payment.requestedOn, payee: p.to, mode: "NEFT", amount: p.amount, status: th.paid ? `Paid · UTR ${th.payment.utr}` : "Sent to Finance" }))
+    : tl?.payment
+    ? tl.split.map((p) => ({ date: tl.payment.requestedOn, payee: p.to, mode: "NEFT", amount: p.amount, status: tl.paid ? `Paid · UTR ${tl.payment.utr}` : "Sent to Finance" }))
+    : settle?.payment
     ? [
         {
           date: settle.payment.requestedOn,
@@ -1272,6 +1374,20 @@ function ClaimPage() {
   const reservePending = work.reserveRequest?.status === "PENDING";
   // Variance alert (catalogue 94) – reserve vs assessed loss, or garage estimate before assessment
   const variance = active ? reserveVariance(c.reserve, c.survey) : null;
+  // Checklist per workflow stage – shown inside the left stage rail (data/claimChecklist.js)
+  const checklist = stageChecklist(c, {
+    step: c.lifecycle?.step ?? STAGE_TO_STEP[c.stage]?.step,
+    flow,
+    surveyRec,
+    documents,
+    openQueries,
+    settle,
+    tl,
+    th,
+    closed: st.closed,
+    settled,
+    variance,
+  });
   const checks = variance
     ? [...c.checks, { label: variance.basisLabel === "net liability" ? "Reserve vs net liability" : "Reserve vs estimate", ok: !variance.alert, note: variance.pct === 0 ? `Matches the ${variance.basisLabel}` : `${variance.pct}% ${variance.over ? "above" : "below"} the ${variance.basisLabel}${variance.alert ? " – revise" : ""}` }]
     : c.checks;
@@ -1299,6 +1415,7 @@ function ClaimPage() {
       selected: viewStage === i || (viewStage === null && i === cur),
       onClick: state === "done" ? () => setViewStage(i) : state === "todo" ? undefined : () => setViewStage(null),
       disabled: state === "todo",
+      checks: checklist[i],
     };
   });
 
@@ -1383,6 +1500,8 @@ function ClaimPage() {
     editMode &&
     !flow.siu &&
     !flow.decision &&
+    !isTheft && // theft is sent for approval from the theft panel
+
     assessedReady &&
     // no decision while documents are still pending – assess first, decide once the file is complete
     (c.stage === "Assessment" ? true : c.stage === "Approval" && /me \(handler\)/i.test(c.pendingWith || ""));
@@ -1538,6 +1657,116 @@ function ClaimPage() {
     flash(`Payment made · UTR ${utr}. Claim closed automatically.`);
   }
 
+  /* ---- theft (TheftPanel) ---- */
+  const thSave = (patch, event, detail) => logWork(event, detail, (w) => ({ ...w, theft: { ...w.theft, ...patch } }));
+  function thReport(kind, x) {
+    setWorkDialog(null);
+    if (kind === "prelim") thSave({ prelim: x }, "Preliminary investigation report", `${dt(x.on)} · ${x.text}`);
+    else thSave({ final: x }, x.outcome === "genuine" ? "Final investigation report – genuine theft" : "Final investigation report – red flags", `${dt(x.on)} · ${x.text}${x.outcome === "redflags" ? " · claim held with SIU" : ""}`);
+    flash(kind === "prelim" ? "Preliminary report recorded." : x.outcome === "genuine" ? "Final report recorded – genuine theft." : "Red flags recorded – the claim is held with SIU.");
+  }
+  function thNtr(x) {
+    setWorkDialog(null);
+    thSave({ ntr: x }, "Police non-traceable report received", `Dated ${dt(x.on)} · accepted ${dt(x.accepted)} · ${x.court}`);
+    flash("Non-traceable report recorded.");
+  }
+  function thSend(x) {
+    setWorkDialog(null);
+    const again = th.request?.status === "RETURNED";
+    thSave(
+      { request: { status: "PENDING", at: isoToday(), note: x.note, resubmitted: again }, ...(x.loan != null && { loan: x.loan }) },
+      again ? "Resubmitted for approval" : "Sent for approval",
+      `Theft settlement ${amtF(th.amount)} · to ${MANAGER}${x.loan != null ? ` · loan outstanding ${amtF(x.loan)} (${th.financier.name})` : ""} · ${x.note}`
+    );
+    flash(`${again ? "Resubmitted" : "Sent"} to ${MANAGER} for approval.`);
+  }
+  function thDoc(name) {
+    thSave({ docs: { ...(work.theft?.docs || {}), [name]: { on: isoToday() } } }, "Document received", `${name} · theft settlement`);
+    flash(`${name} marked received.`);
+  }
+  function thPayee() {
+    thSave({ payee: { validatedOn: isoToday() } }, "Payees set", th.split.map((p) => `${p.kind} ${p.to} ${amtF(p.amount)}`).join(" · ") + " · bank accounts verified (name match)");
+    flash("Payees set and bank accounts verified.");
+  }
+  function thDischarge(x) {
+    setWorkDialog(null);
+    thSave({ discharge: x }, "Discharge voucher received", `${c.insured} accepted ${amtF(th.amount)} in full and final settlement · ${x.mode} · ${dt(x.on)}`);
+    flash("Discharge voucher recorded.");
+  }
+  function thRequestPayment() {
+    thSave({ payment: { status: "REQUESTED", requestedOn: isoToday() } }, "Payment request sent to Finance", th.split.map((p) => `${amtF(p.amount)} to ${p.to}`).join(" · ") + " · NEFT");
+    flash(`Payment of ${amtF(th.amount)} sent to Finance.`);
+  }
+  function thMarkPaid() {
+    const utr = `N${String(Date.now()).slice(-11)}`;
+    const stamp = nowStamp();
+    thSave({ payment: { ...th.payment, status: "PAID", utr, paidOn: isoToday() } }, "Payment made", `${amtF(th.amount)} · UTR ${utr} (Finance)`);
+    const reason = `Theft paid ${amtF(th.amount)} – ${th.split.map((p) => p.to).join(" & ")}`;
+    setStatusRec({
+      state: "SETTLED",
+      reason,
+      remarks: `UTR ${utr}`,
+      at: isoToday(),
+      events: [{ ...stamp, event: "Claim closed – settled", by: "System (auto)", detail: `${reason} · UTR ${utr} · reserve released to ₹0 · policy ends · subrogation with the insurer` }, ...(statusNow?.events || [])],
+    });
+    flash(`Payment made · UTR ${utr}. Claim closed automatically.`);
+  }
+  function thTraced(x) {
+    setWorkDialog(null);
+    thSave({ traced: x }, "Vehicle traced", `${dt(x.on)} · ${x.where} · ${x.afterPayment ? "belongs to the insurer – to salvage team for auction (recovery)" : "release to the insured; theft claim to be closed"}`);
+    flash("Vehicle traced – recorded on the claim.");
+  }
+
+  /* ---- total loss settlement (TotalLossPanel) ---- */
+  const ctlSave = (patch, event, detail) => logWork(event, detail, (w) => ({ ...w, ctl: { ...w.ctl, ...patch } }));
+  function ctlDoc(name) {
+    ctlSave({ docs: { ...(work.ctl?.docs || {}), [name]: { on: isoToday() } } }, "Document received", `${name} · total loss settlement`);
+    flash(`${name} marked received.`);
+  }
+  function ctlSalvage(x) {
+    setWorkDialog(null);
+    ctlSave({ salvage: x }, "Salvage sold", `${x.buyer} · ${amtF(x.amount)} received · lifted ${dt(x.liftedOn)} · receipt ${x.receipt}${x.why ? ` · not highest bid: ${x.why}` : ""} · recovery against the claim`);
+    flash(`Salvage sale recorded – ${amtF(x.amount)} recovered.`);
+  }
+  function ctlPayee() {
+    ctlSave({ payee: { validatedOn: isoToday() } }, "Payees set", tl.split.map((p) => `${p.kind} ${p.to} ${amtF(p.amount)}`).join(" · ") + " · bank accounts verified (name match)");
+    flash("Payees set and bank accounts verified.");
+  }
+  function ctlDischarge(x) {
+    setWorkDialog(null);
+    ctlSave({ discharge: x }, "Discharge voucher received", `${c.insured} accepted ${amtF(tl.amount)} in full and final settlement · ${x.mode} · ${dt(x.on)}`);
+    flash("Discharge voucher recorded.");
+  }
+  function ctlRequestPayment() {
+    ctlSave({ payment: { status: "REQUESTED", requestedOn: isoToday() } }, "Payment request sent to Finance", tl.split.map((p) => `${amtF(p.amount)} to ${p.to}`).join(" · ") + " · NEFT");
+    flash(`Payment of ${amtF(tl.amount)} sent to Finance.`);
+  }
+  function ctlMarkPaid() {
+    const utr = `N${String(Date.now()).slice(-11)}`;
+    const stamp = nowStamp();
+    ctlSave({ payment: { ...tl.payment, status: "PAID", utr, paidOn: isoToday() } }, "Payment made", `${amtF(tl.amount)} · UTR ${utr} (Finance)`);
+    const reason = `Total loss paid ${amtF(tl.amount)} – ${tl.split.map((p) => p.to).join(" & ")}`;
+    setStatusRec({
+      state: "SETTLED",
+      reason,
+      remarks: `UTR ${utr}`,
+      at: isoToday(),
+      events: [{ ...stamp, event: "Claim closed – settled", by: "System (auto)", detail: `${reason} · UTR ${utr} · reserve released to ₹0 · policy ends with the total loss` }, ...(statusNow?.events || [])],
+    });
+    flash(`Payment made · UTR ${utr}. Claim closed automatically.`);
+  }
+  // returned by the checker → handler corrects and sends it back: the decision is cleared, the reply goes with it
+  function ctlResubmit(reply) {
+    setWorkDialog(null);
+    const all = readStore(KEYS.decisions);
+    const prev = all[base.claimNo];
+    delete all[base.claimNo];
+    saveStore(KEYS.decisions, all);
+    saveStore(KEYS.replies, { ...readStore(KEYS.replies), [base.claimNo]: { reply, at: new Date().toISOString(), query: prev?.reason || null } });
+    logWork("Resubmitted for approval", `To ${MANAGER} · ${reply}`);
+    flash(`Resubmitted to ${MANAGER}.`);
+  }
+
   function uploadDoc(u) {
     setWorkDialog(null);
     const extra = !c.documents.some((d) => d.name === u.docType);
@@ -1567,7 +1796,7 @@ function ClaimPage() {
               ["Loss type", c.lossType],
               ["Loss date", dt(c.lossDate)],
               ["Reserve", inr(c.reserve), true],
-              ["Policy", c.policy.status, false, c.policy.status === "In force" ? "text-emerald-700 font-semibold" : "text-amber-800 font-semibold"],
+              ["Policy", c.policy.status, false, c.policy.status === "In force" ? "text-emerald-700 font-semibold" : /^Ended/.test(c.policy.status) ? "text-slate-700 font-semibold" : "text-amber-800 font-semibold"],
               ["Pending with", c.pendingWith],
               ["Age", `${c.ageDays} days`],
             ].map(([k, v, strong, tone]) => (
@@ -1768,7 +1997,7 @@ function ClaimPage() {
             <HeadCol label="Policy number">
               <p className="truncate text-[12.5px] font-semibold tabular-nums text-slate-900" title={c.policy.policyNo}>{c.policy.policyNo}</p>
               <p className="mt-0.5 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-[12px] text-slate-600">
-                <span className={`flex-none rounded px-1.5 text-[11px] font-bold uppercase leading-[18px] ${c.policy.status === "In force" ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200"}`}>
+                <span className={`flex-none rounded px-1.5 text-[11px] font-bold uppercase leading-[18px] ${c.policy.status === "In force" ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200" : /^Ended/.test(c.policy.status) ? "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200" : "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200"}`}>
                   {c.policy.status}
                 </span>
                 <span className="truncate">Private Car Package · Comp.</span>
@@ -1843,7 +2072,7 @@ function ClaimPage() {
                     Schedule inspection
                   </ActionButton>
                 )}
-                {active && c.stage === "Survey pending" && !flow.report && (
+                {active && c.stage === "Survey pending" && !flow.report && !isTheft && (
                   <ActionButton icon={ClipboardCheck} onClick={() => setFlowDialog("report")} primary>
                     {needsIps(c) ? "Record IPS survey report" : "Submit survey report"}
                   </ActionButton>
@@ -1979,6 +2208,43 @@ function ClaimPage() {
                 {variance?.alert && (
                   <div>
                     <VarianceBanner v={variance} reserve={c.reserve} pending={reservePending} canRevise={editMode} onRevise={() => setWorkDialog("reserve")} />
+                  </div>
+                )}
+                {th && (
+                  <div>
+                    <TheftPanel
+                      c={c}
+                      t={th}
+                      canAct={editMode && (active || (settled && !th.traced))}
+                      closed={settled}
+                      onReport={(k) => setWorkDialog(`th-${k}`)}
+                      onNtr={() => setWorkDialog("th-ntr")}
+                      onSend={() => setWorkDialog("th-send")}
+                      onDoc={thDoc}
+                      onPayee={thPayee}
+                      onDischarge={() => setWorkDialog("th-discharge")}
+                      onRequestPayment={thRequestPayment}
+                      onMarkPaid={thMarkPaid}
+                      onTraced={() => setWorkDialog("th-traced")}
+                    />
+                  </div>
+                )}
+                {tl && (
+                  <div>
+                    <TotalLossPanel
+                      c={c}
+                      t={tl}
+                      checker={checker}
+                      canAct={editMode && active}
+                      closed={settled}
+                      onDoc={ctlDoc}
+                      onSalvage={() => setWorkDialog("salvage")}
+                      onPayee={ctlPayee}
+                      onDischarge={() => setWorkDialog("discharge")}
+                      onRequestPayment={ctlRequestPayment}
+                      onMarkPaid={ctlMarkPaid}
+                      onResubmit={() => setWorkDialog("resubmit")}
+                    />
                   </div>
                 )}
                 {settle && (
@@ -2424,6 +2690,16 @@ function ClaimPage() {
       {workDialog === "invoice" && <InvoiceDialog c={c} s={settle} onCancel={() => setWorkDialog(null)} onDone={recordInvoice} />}
       {workDialog === "payee" && <PayeeDialog c={c} s={settle} onCancel={() => setWorkDialog(null)} onDone={savePayee} />}
       {workDialog === "consent" && <ConsentDialog c={c} s={settle} onCancel={() => setWorkDialog(null)} onDone={recordConsent} />}
+      {(workDialog === "th-prelim" || workDialog === "th-final") && th && <InvestigationDialog c={c} t={th} kind={workDialog.slice(3)} onCancel={() => setWorkDialog(null)} onDone={(x) => thReport(workDialog.slice(3), x)} />}
+      {workDialog === "th-ntr" && th && <NtrDialog c={c} t={th} onCancel={() => setWorkDialog(null)} onDone={thNtr} />}
+      {workDialog === "th-send" && th && <SendTheftDialog c={c} t={th} onCancel={() => setWorkDialog(null)} onDone={thSend} />}
+      {workDialog === "th-traced" && th && <TracedDialog c={c} t={th} onCancel={() => setWorkDialog(null)} onDone={thTraced} />}
+      {workDialog === "th-discharge" && th && (
+        <DischargeDialog c={c} t={{ amount: th.amount, basisLabel: "Theft – on IDV", financier: th.financier, split: th.split, approvedOn: th.request?.decidedAt }} onCancel={() => setWorkDialog(null)} onDone={thDischarge} />
+      )}
+      {workDialog === "salvage" && tl && <SalvageDialog c={c} t={tl} onCancel={() => setWorkDialog(null)} onDone={ctlSalvage} />}
+      {workDialog === "discharge" && tl && <DischargeDialog c={c} t={tl} onCancel={() => setWorkDialog(null)} onDone={ctlDischarge} />}
+      {workDialog === "resubmit" && tl && <ResubmitDialog c={c} t={tl} onCancel={() => setWorkDialog(null)} onDone={ctlResubmit} />}
       {workDialog === "delivery" && <DeliveryDialog c={c} s={settle} onCancel={() => setWorkDialog(null)} onDone={confirmDelivery} />}
       {workDialog === "sheet" && <WorkingSheetDialog c={c} s={settle} onCancel={() => setWorkDialog(null)} />}
       {workDialog === "reserve" && <ReserveDialog claim={c} onCancel={() => setWorkDialog(null)} onDone={reviseReserve} />}

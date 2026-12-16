@@ -1,6 +1,8 @@
 // src/components/HandlerRequestDetail.jsx
 // Claims Manager – one request from a Claims Handler (Approvals → "From handlers"):
-// repudiation (131), reopen (134) or reserve increase above ₹1 L (19). Approve or Reject; rejecting needs remarks.
+// repudiation (131), reopen (134), reserve increase above ₹1 L (19) or theft settlement (98 / 111 – the checker
+// confirms the maker's working point by point; above ₹5 L she refers it to the Zonal Claims Head).
+// Approve or Reject; rejecting needs remarks.
 // Same layout as an approval: header · figures strip · two columns · decision bar.
 
 import { useState } from "react";
@@ -14,7 +16,20 @@ const WHAT_HAPPENS = {
   REPUDIATION: ["Claim is repudiated and closed; reserve released. The handler issues the repudiation letter quoting the policy clause.", "Claim goes back to the handler to continue processing."],
   REOPEN: ["Claim is reopened in the handler's queue and the reserve is re-created.", "Claim stays closed as it was."],
   RESERVE: ["New reserve applies from today and is recorded in the reserve history.", "Reserve stays at the current amount."],
+  THEFT: ["The handler collects the transfer documents, sets the payees (financier first) and pays.", "Back with the handler with your remarks – they correct it and resubmit."],
 };
+const THEFT_REFER = ["Above your ₹5 L authority – it goes to R. Venkatesh (Zonal Claims Head) with your recommendation.", "Back with the handler with your remarks – they correct it and resubmit."];
+
+// what the checker confirms before approving a theft settlement
+function theftChecks(t) {
+  return [
+    { key: "fir", label: `FIR ${t.facts.firNo} lodged ${t.facts.firAfter ? `${t.facts.firAfter} day after` : "the same day as"} the theft`, sub: t.facts.station },
+    { key: "inv", label: "Final investigation report – genuine theft", sub: t.final?.text || "–" },
+    { key: "ntr", label: "Police non-traceable report accepted by the court", sub: t.ntr ? `${t.ntr.court} · ${fmt(t.ntr.accepted)}` : "–" },
+    { key: "amt", label: `IDV ${inr(t.idv)} less deductibles ${inr(t.deductible)} = ${inr(t.amount)}`, sub: t.voluntary ? `Compulsory + voluntary ${inr(t.voluntary)} · no depreciation on a theft` : "Compulsory deductible · no depreciation on a theft" },
+    ...(t.financier ? [{ key: "fin", label: `${t.financier.name} paid first – ${inr(t.financier.outstanding)} outstanding`, sub: "From the financier's letter" }] : []),
+  ];
+}
 
 export function RequestListItem({ r, on, onClick }) {
   const k = REQUEST_KIND[r.kind];
@@ -26,7 +41,7 @@ export function RequestListItem({ r, on, onClick }) {
       className={`block w-full border-l-[3px] px-3 py-1.5 text-left ${on ? "border-teal-600 bg-teal-50/60" : "border-transparent hover:bg-slate-50"}`}
     >
       <span className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[12px] font-semibold text-teal-800">{r.claimNo}</span>
+        <span className="tabular-nums text-[12px] font-semibold text-teal-800">{r.claimNo}</span>
         <span className="text-[12.5px] font-semibold tabular-nums text-slate-900">{r.kind === "RESERVE" ? inr(r.to) : inr(r.reserve)}</span>
       </span>
       <span className="flex items-center justify-between gap-2 text-[12px]">
@@ -57,9 +72,23 @@ export default function HandlerRequestDetail({ r, onBack, onDecide, onOpenClaim 
   const k = REQUEST_KIND[r.kind];
   const rejectBad = remarks.trim().length < 10;
   const reserveUp = r.kind === "RESERVE";
+  const t = r.theft;
+  const checks = t ? theftChecks(t) : [];
+  const [ticked, setTicked] = useState({});
+  const [triedApprove, setTriedApprove] = useState(false);
+  const allTicked = checks.every((x) => ticked[x.key]);
+  const refer = t && t.aboveManager;
+  const what = refer ? THEFT_REFER : WHAT_HAPPENS[r.kind];
 
   // one strip of figures, same as the approval figures
-  const figs = [
+  const figs = t
+    ? [
+        { label: "Settlement", value: inr(t.amount), sub: "IDV − deductibles", tone: "text-[#0B1F3A]" },
+        { label: "IDV", value: inr(t.idv), sub: `Policy ${r.policyNo}` },
+        { label: "To financier", value: t.financier ? inr(t.split[0].amount) : "–", sub: t.financier ? t.financier.name : "No loan on the vehicle" },
+        { label: "To insured", value: inr(t.split[t.split.length - 1].amount), sub: r.insured },
+      ]
+    : [
     reserveUp
       ? { label: "Requested reserve", value: inr(r.to), sub: `+${inr(r.to - r.reserve)} on current`, tone: "text-[#0B1F3A]" }
       : { label: "Current reserve", value: inr(r.reserve), sub: r.kind === "REPUDIATION" ? "Released if approved" : "Re-created if approved", tone: "text-[#0B1F3A]" },
@@ -81,14 +110,14 @@ export default function HandlerRequestDetail({ r, onBack, onDecide, onOpenClaim 
               <span className="h-4 w-px bg-slate-200" aria-hidden="true" />
             </>
           )}
-          <h2 className="font-mono text-[14px] font-semibold text-[#0B1F3A]">{r.claimNo}</h2>
+          <h2 className="tabular-nums text-[14px] font-semibold text-[#0B1F3A]">{r.claimNo}</h2>
           <span className={`inline-flex items-center rounded px-1.5 py-px text-[11px] font-semibold ring-1 ring-inset ${k.tone}`}>{k.label} request</span>
           <button type="button" onClick={onOpenClaim} className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-semibold text-teal-800 hover:bg-teal-50" title="Open the full claim (Claim 360)">
             <Eye className="h-3.5 w-3.5" aria-hidden="true" /> Open claim
           </button>
         </div>
         <p className="truncate text-[12px] text-slate-600">
-          {r.insured} · {r.vehicle} · <span className="font-mono">{r.regNo}</span> · {r.handler} · sent {fmt(r.raisedOn)}
+          {r.insured} · {r.vehicle} · <span className="tabular-nums">{r.regNo}</span> · {r.handler} · sent {fmt(r.raisedOn)}
         </p>
       </div>
 
@@ -112,6 +141,23 @@ export default function HandlerRequestDetail({ r, onBack, onDecide, onOpenClaim 
               {r.remarks && <p className="mt-0.5 text-[12.5px] leading-relaxed text-slate-700">{r.remarks}</p>}
             </div>
           </Section>
+          {t && (
+            <Section title="Checker confirms" right={<span className="text-[12px] text-slate-500">Maker {r.handler} · required to approve</span>}>
+              <div className="space-y-1 px-3 py-2">
+                {checks.map((k) => (
+                  <label key={k.key} className="flex items-start gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-[12.5px] text-slate-800">
+                    <input type="checkbox" checked={!!ticked[k.key]} onChange={(e) => setTicked({ ...ticked, [k.key]: e.target.checked })} className="mt-0.5 h-4 w-4 accent-emerald-700" />
+                    <span>
+                      {k.label}
+                      <span className="block text-[12px] text-slate-500">{k.sub}</span>
+                    </span>
+                  </label>
+                ))}
+                {triedApprove && !allTicked && <span className="block text-[12px] text-red-700">Confirm each point of the maker's working, or reject with remarks.</span>}
+                {t.flags.length > 0 && <p className="pt-1 text-[12px] text-amber-800">Flags raised at intimation: {t.flags.map((x) => x.text).join(" · ")}</p>}
+              </div>
+            </Section>
+          )}
           <Section title="Remarks to the handler" right={<span className="text-[12px] text-slate-500">Required to reject</span>}>
             <div className="px-3 py-2">
               <textarea
@@ -132,13 +178,13 @@ export default function HandlerRequestDetail({ r, onBack, onDecide, onOpenClaim 
             <li className="flex items-start gap-2 px-3 py-1">
               <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-none text-emerald-600" aria-hidden="true" />
               <span className="text-[12px] leading-snug text-slate-700">
-                <b className="font-semibold">Approve:</b> {WHAT_HAPPENS[r.kind][0]}
+                <b className="font-semibold">{refer ? "Refer:" : "Approve:"}</b> {what[0]}
               </span>
             </li>
             <li className="flex items-start gap-2 px-3 py-1">
               <XCircle className="mt-0.5 h-3.5 w-3.5 flex-none text-slate-500" aria-hidden="true" />
               <span className="text-[12px] leading-snug text-slate-700">
-                <b className="font-semibold">Reject:</b> {WHAT_HAPPENS[r.kind][1]}
+                <b className="font-semibold">Reject:</b> {what[1]}
               </span>
             </li>
             <li className="flex items-start gap-2 px-3 py-1">
@@ -162,8 +208,15 @@ export default function HandlerRequestDetail({ r, onBack, onDecide, onOpenClaim 
         >
           <XCircle className="h-4 w-4" aria-hidden="true" /> Reject
         </button>
-        <button type="button" onClick={() => onDecide(true, remarks.trim())} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-[12.5px] font-semibold text-white hover:bg-emerald-800">
-          <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Approve {k.label.toLowerCase()}
+        <button
+          type="button"
+          onClick={() => {
+            setTriedApprove(true);
+            if (allTicked) onDecide(true, remarks.trim());
+          }}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-[12.5px] font-semibold text-white hover:bg-emerald-800"
+        >
+          <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> {refer ? "Refer to Zonal Head" : `Approve ${k.label.toLowerCase()}`}
         </button>
       </div>
     </section>

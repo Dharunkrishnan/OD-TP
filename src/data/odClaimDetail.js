@@ -9,6 +9,7 @@
 import { WORK_QUEUE, needsIps, HANDLER_AS_SURVEYOR } from "./odHandlerMock";
 import { CLOSED_CLAIMS } from "./odClosedClaims";
 import { HANDLER_AUTHORITY, MANAGER_AUTHORITY } from "./odTeamMock";
+import { getApproval } from "./odApprovalsMock";
 import { partialAssessment, ctlAssessment, theftAssessment, compulsoryDeductible } from "./odAssessment";
 
 /* ---------------- URL helpers: claim no has "/" so use "-" in URLs ---------------- */
@@ -141,6 +142,21 @@ function mobileOf(r, claimNo) {
   return { masked: `98XXXXX${tail}`, full: `98${mid}${tail}` };
 }
 
+// thefts reported within 30 days of the policy start (mandatory SIU referral – see the claim's flags)
+const THEFT_EARLY = new Set(["OD/CHN/26/004533"]);
+
+// VIN maker code (WMI) and engine-number prefix by make – so a Hyundai never shows a Maruti chassis
+const VIN_BY_MAKE = [
+  [/maruti/i, ["MA3", "K12N"]],
+  [/hyundai/i, ["MAL", "G4FG"]],
+  [/honda/i, ["MAK", "L15Z"]],
+  [/tata/i, ["MAT", "RVTN"]],
+  [/mahindra/i, ["MA1", "MHWK"]],
+  [/kia/i, ["MZB", "G4FL"]],
+  [/toyota/i, ["MBJ", "2NR"]],
+];
+const vinOf = (vehicle) => (VIN_BY_MAKE.find(([re]) => re.test(vehicle)) || [null, ["MA3", "ENGN"]])[1];
+
 /* ---------------- claims with known (real) details ----------------
    The builder below makes up demo values; a claim listed here shows these exact values instead
    (policy, vehicle, driver, loss, garage). Used for the claim matching the RC / DL that were used
@@ -213,7 +229,10 @@ export function getClaimDetail(claimNo) {
   const isNbnr = row.stage === "NBNR";
   const lossIsTheft = row.lossType === "Theft";
   const year = 2018 + Math.floor(r() * 7);
-  const idv = round(row.lossType === "Total loss / CTL" || lossIsTheft ? row.reserve * 1.05 : 350000 + r() * 900000, 1000);
+  let idv = round(row.lossType === "Total loss / CTL" || lossIsTheft ? row.reserve * 1.05 : 350000 + r() * 900000, 1000);
+  // A claim in the manager's approval file shows the same policy, vehicle, loss, garage and surveyor
+  // figures there and here – one claim, one IDV (the demo values below are still rolled so others don't move)
+  const ap = getApproval(claimNo);
 
   /* ---- policy ---- */
   const policyStart = addDays(row.regDate, -Math.floor(40 + r() * 300));
@@ -239,6 +258,20 @@ export function getClaimDetail(claimNo) {
     previousClaims: Math.floor(r() * 3),
     channel: pick(r, ["Direct", "Agent", "Broker", "OEM dealer"]),
   };
+  if (ap) {
+    idv = ap.idv;
+    const ADDON = { "Zero Depreciation": "Zero depreciation", "Return to Invoice": "Return to invoice" };
+    Object.assign(policy, {
+      policyNo: ap.policyNo,
+      periodFrom: ap.policyFrom,
+      periodTo: ap.policyTo,
+      idv: ap.idv,
+      ncb: `${ap.ncb}%`,
+      addOns: ap.addons.map((x) => ADDON[x] || x),
+      voluntaryDeductible: ap.voluntaryDed ?? 0,
+      financier: ap.financier?.name ?? null,
+    });
+  }
   const zeroDep = policy.addOns.includes("Zero depreciation");
 
   /* ---- vehicle & driver ---- */
@@ -248,11 +281,23 @@ export function getClaimDetail(claimNo) {
     yearOfMfg: year,
     fuel: pick(r, ["Petrol", "Petrol", "Diesel", "CNG"]),
     cc: pick(r, [998, 1197, 1199, 1462, 1497, 1498, 2184]),
-    chassis: `MA3XXXXXXXX${String(Math.floor(r() * 900000) + 100000)}`,
-    engine: `K12NXXXX${String(Math.floor(r() * 9000) + 1000)}`,
+    // chassis (VIN maker code) and engine prefix follow the make
+    chassis: `${vinOf(row.vehicle)[0]}XXXXXXXX${String(Math.floor(r() * 900000) + 100000)}`,
+    engine: `${vinOf(row.vehicle)[1]}XXXX${String(Math.floor(r() * 9000) + 1000)}`,
     usage: "Private",
     odometer: Math.floor(8000 + r() * 70000),
   };
+  if (ap?.cc) vehicle.cc = ap.cc;
+  // theft is settled on IDV less the deductibles (compulsory + voluntary), so the reserve (expected payout) = IDV − deductibles
+  if (lossIsTheft) {
+    idv = row.reserve + compulsoryDeductible(vehicle.cc) + (policy.voluntaryDeductible || 0);
+    policy.idv = idv;
+    // a theft flagged "within 30 days of policy start" has a policy that really started within 30 days
+    if ((row.flags || []).includes("Fraud flag") && THEFT_EARLY.has(claimNo)) {
+      policy.periodFrom = addDays(row.lossDate, -22);
+      policy.periodTo = addDays(policy.periodFrom, 364);
+    }
+  }
   const driver = lossIsTheft || row.lossType === "Flood – CAT" || row.lossType === "Partial theft"
     ? null
     : {
@@ -277,15 +322,19 @@ export function getClaimDetail(claimNo) {
     intimationDelayDays: daysBetween(row.lossDate, row.regDate),
     catEvent: row.lossType === "Flood – CAT" ? "CAT-2026-TN-04 · NE monsoon floods, Chennai" : null,
   };
+  if (ap) Object.assign(loss, { place: ap.lossPlace, cause: ap.cause, ...(ap.garage && { vehicleLocation: ap.garage }) });
   loss.tpInvolved = TP_CAUSE.test(loss.cause);
-  const garage = lossIsTheft ? null : garageFor(row.vehicle);
+  const garage = lossIsTheft ? null : ap?.garage ? { ...garageFor(row.vehicle), name: ap.garage } : garageFor(row.vehicle);
 
   /* ---- survey & assessment ---- */
   if (step >= 2) pick(r, SURVEYORS); // keeps the demo random sequence unchanged
   // Handler = surveyor (one persona): allocated at registration. CAT / theft / total loss go to an
   // external surveyor (IPS), appointed by the handler once the claim is registered.
   const ips = needsIps(row);
-  const surveyor = isNbnr || step < 1 ? null : ips ? (step >= 2 ? IPS_SURVEYORS[seedOf(claimNo + "|ips") % IPS_SURVEYORS.length] : null) : HANDLER_AS_SURVEYOR;
+  const ipsPick = ap?.surveyor
+    ? IPS_SURVEYORS.find((x) => x.name === ap.surveyor) || { name: ap.surveyor, licence: "IRDAI/SLA/17530", type: "External surveyor (IPS)" }
+    : IPS_SURVEYORS[seedOf(claimNo + "|ips") % IPS_SURVEYORS.length];
+  const surveyor = isNbnr || step < 1 ? null : ips ? (step >= 2 ? ipsPick : null) : HANDLER_AS_SURVEYOR;
   const estK = 1.12 + r() * 0.2;
   const reached = step >= 3; // survey done → assessed
   let depreciation = !reached ? null : zeroDep ? 0 : round(row.reserve * (0.06 + r() * 0.08)); // r() kept for the demo sequence
@@ -304,32 +353,36 @@ export function getClaimDetail(claimNo) {
       depreciation = 0;
       salvage = 0;
     } else if (row.lossType === "Total loss / CTL") {
-      assessment = ctlAssessment({ claimNo, idv, estimate, deductible: policy.compulsoryDeductible });
+      if (ap?.basis === "ctl") estimate = ap.repairEstimate;
+      assessment = ctlAssessment({ claimNo, idv, estimate, deductible: policy.compulsoryDeductible, ...(ap?.basis === "ctl" && { best: ap.salvageValue, basis: ap.ctlBasis }) });
       depreciation = 0;
       salvage = assessment.best;
     } else {
-      // Reserve = expected payout (net liability). The assessed loss is worked back from it so that
+      // Reserve = expected payout (net liability) – or, for a claim in the approval file, the amount the
+      // handler recommended there (a short reserve then shows as a variance to revise).
+      const target = ap?.amount ?? row.reserve;
+      // The assessed loss is worked back from it so that
       // assessed − depreciation − salvage − deductibles = reserve, and the garage estimate sits above it.
       const run = (A) =>
         partialAssessment({ estimate: round(A * estK, 10), assessed: A, zeroDep, yom: year, lossDate: row.lossDate, cause: loss.cause, lossType: row.lossType, addOns: policy.addOns, salvage: round(A * 0.015, 10), deductibles: deductible });
-      let A = round((row.reserve + deductible) / (zeroDep ? 0.985 : 0.82), 10);
+      let A = round((target + deductible) / (zeroDep ? 0.985 : 0.82), 10);
       for (let i = 0; i < 5; i++) {
         const t = run(A);
         const net = A - t.dep - round(A * 0.015, 10) - deductible;
         const eff = 1 - t.dep / A - 0.015;
-        A = Math.max(10, A + round((row.reserve - net) / eff, 10));
+        A = Math.max(10, A + round((target - net) / eff, 10));
       }
       assessment = run(A);
       assessed = A;
       estimate = assessment.estimate;
       depreciation = assessment.dep;
       // salvage absorbs the last few rupees of rounding so the net payable equals the reserve exactly
-      salvage = Math.max(0, A - depreciation - deductible - row.reserve);
+      salvage = Math.max(0, A - depreciation - deductible - target);
       assessment.net = Math.max(0, A - depreciation - salvage - deductible);
     }
   }
   const netLiability =
-    assessed == null ? null : assessment?.basis === "theft" ? assessment.net : assessment?.basis === "ctl" ? assessment.netOfSalvage : Math.max(0, assessed - depreciation - salvage - deductible);
+    assessed == null ? null : assessment?.basis === "theft" || assessment?.basis === "ctl" ? assessment.net : Math.max(0, assessed - depreciation - salvage - deductible);
   const survey = {
     surveyor,
     appointedOn: step >= 2 ? addDays(row.regDate, 1) : null,
@@ -528,7 +581,8 @@ export function getClaimDetail(claimNo) {
     insured: {
       nameAsPerDoc: row.insured.toUpperCase(),
       city: "Chennai",
-      kyc: x() > 0.25 ? "Verified" : "Not verified",
+      // KYC already received in the approval file → verified (the roll is kept so other values don't move)
+      kyc: x() > 0.25 || ap?.docs?.some((d) => /^KYC/.test(d.name) && d.ok) ? "Verified" : "Not verified",
     },
     vehicle: {
       make,

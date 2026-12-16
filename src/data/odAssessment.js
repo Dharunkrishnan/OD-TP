@@ -149,9 +149,10 @@ export function partialAssessment({ estimate, assessed, zeroDep, yom, lossDate, 
 
 /* Total loss / CTL: wreck quotes from the online auction (catalogue 97), CBA (98) and the two
    settlement bases (101). */
-export function ctlAssessment({ claimNo, idv, estimate, deductible }) {
+export function ctlAssessment({ claimNo, idv, estimate, deductible, best: bestIn, basis = "insured" }) {
   const h = hash(claimNo + "|wreck");
-  const best = r100(idv * (0.2 + (h % 7) / 100));
+  // best = highest wreck bid; a claim with a recorded bid (approval file) uses that bid
+  const best = bestIn ?? r100(idv * (0.2 + (h % 7) / 100));
   const bidders = ["Sri Balaji Auto Salvage, Chennai", "Copart India (online)", "MSTC e-auction bidder"];
   const quotes = bidders
     .map((b, i) => ({ bidder: b, amount: i === h % 3 ? best : r100(best * (0.86 + ((h >> (i * 3)) % 9) / 100)) }))
@@ -166,8 +167,12 @@ export function ctlAssessment({ claimNo, idv, estimate, deductible }) {
     repairCost: estimate,
     netOfSalvage,
     withSalvage,
+    // settlement basis agreed with the insured: "insured" keeps the wreck (net of salvage) ·
+    // "insurer" takes the wreck (pays IDV − deductible and recovers the wreck sale later)
+    settleBasis: basis,
+    net: basis === "insurer" ? withSalvage : netOfSalvage,
     // CBA: the cheaper of repair and total loss net of salvage
-    recommended: estimate > netOfSalvage ? "Total loss – net of salvage" : "Repair",
+    recommended: estimate > netOfSalvage ? (basis === "insurer" ? "Total loss – insurer takes salvage" : "Total loss – net of salvage") : "Repair",
   };
 }
 
