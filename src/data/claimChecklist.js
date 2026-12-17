@@ -29,7 +29,7 @@ export function claimChecklist(c, x) {
     title: "Policy & insured",
     rows: [
       row("Policy & cover", nbnr ? "Issue" : "Verified", nbnr ? "Notified but not registered" : `${c.policy.status} on the loss date`),
-      row("Customer KYC", c.profile?.insured?.kyc === "Verified" ? "Verified" : "Pending", c.profile?.insured?.kyc === "Verified" ? null : "Needed before payment"),
+      row("KYC", c.profile?.insured?.kyc === "Verified" ? "Verified" : "Pending", c.profile?.insured?.kyc === "Verified" ? null : "Needed before payment"),
       c.driver ? row("Driving licence", dlOk ? "Verified" : "Issue", dlOk ? null : "Expired on the loss date") : null,
     ],
   };
@@ -81,7 +81,7 @@ export function claimChecklist(c, x) {
           title: "Assessment",
           rows: [
             row("Repair estimate", surveyDone ? "Completed" : "Pending", surveyDone && c.survey?.assessment?.pctIdv ? `${c.survey.assessment.pctIdv}% of IDV` : null),
-            row("Total loss (cost-benefit)", surveyDone ? "Completed" : "Pending"),
+            row("Cost-benefit", surveyDone ? "Completed" : "Pending"),
             row("Settlement basis", x.tl ? "Completed" : surveyDone ? "In progress" : "Pending", x.tl ? x.tl.basisLabel : null),
           ],
         }
@@ -104,12 +104,12 @@ export function claimChecklist(c, x) {
     title: "Documents",
     rows: [
       row(
-        "Mandatory documents",
+        "Documents",
         pending.length ? "Pending" : toVerify.length ? "In progress" : "Verified",
         pending.length ? `${pending.length} pending` : toVerify.length ? `${toVerify.length} to verify` : `${need.length} verified`
       ),
       transfer ? row("Transfer documents", transfer.docsOk ? "Completed" : "Pending", transfer.docsOk ? null : `${transfer.docs.filter((d) => !d.ok).length} pending`) : null,
-      row("Queries to the insured", x.openQueries?.length ? "In progress" : "Completed", x.openQueries?.length ? `${x.openQueries.length} open` : "None open"),
+      row("Queries", x.openQueries?.length ? "In progress" : "Completed", x.openQueries?.length ? `${x.openQueries.length} open` : "None open"),
     ],
   };
 

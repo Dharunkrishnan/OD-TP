@@ -65,6 +65,7 @@ import TotalLossPanel, { SalvageDialog, DischargeDialog, ResubmitDialog } from "
 import { ctlState } from "../../data/ctlSettlement";
 import { theftState } from "../../data/theftSettlement";
 import { stageChecklist } from "../../data/claimChecklist";
+import WorkflowChecks from "../../components/WorkflowChecks";
 import TheftPanel, { InvestigationDialog, NtrDialog, SendTheftDialog, TracedDialog } from "../../components/TheftPanel";
 import { getApproval, ZONAL_HEAD } from "../../data/odApprovalsMock";
 import { KEYS, readStore, saveStore } from "../../data/odManagerData";
@@ -386,7 +387,7 @@ function StageTable({ t }) {
   );
 }
 
-function StageView({ c, index, label, documents, timeline, journey = [], onBack, onUpload, activityOpen, onActivity }) {
+function StageView({ c, index, label, checks, documents, timeline, journey = [], onBack, onUpload, activityOpen, onActivity }) {
   const ev = (name) => timeline.find((e) => e.event.startsWith(name));
   const registered = ev("Claim registered");
   const approvalSent = ev("Sent for approval");
@@ -1017,6 +1018,7 @@ function StageView({ c, index, label, documents, timeline, journey = [], onBack,
   return (
     <Card className="self-stretch">
       <StageBarHeader index={index} label={label} status={<>Completed{completedOn ? ` on ${dt(completedOn.date)}` : ""} · <span className="text-slate-500">read only</span></>} activityOpen={activityOpen} onActivity={onActivity} count={timeline.length} onUpload={onUpload} onBack={onBack} />
+      <WorkflowChecks label={label} checks={checks} bare />
 
       {/* sections use the full width (two side by side on wide screens); activity floats over the right when opened */}
       <div className="relative p-2">
@@ -1374,7 +1376,7 @@ function ClaimPage() {
   const reservePending = work.reserveRequest?.status === "PENDING";
   // Variance alert (catalogue 94) – reserve vs assessed loss, or garage estimate before assessment
   const variance = active ? reserveVariance(c.reserve, c.survey) : null;
-  // Checklist per workflow stage – shown inside the left stage rail (data/claimChecklist.js)
+  // Checklist per workflow stage – shown in the workflow bar on Claim details (data/claimChecklist.js)
   const checklist = stageChecklist(c, {
     step: c.lifecycle?.step ?? STAGE_TO_STEP[c.stage]?.step,
     flow,
@@ -1415,9 +1417,10 @@ function ClaimPage() {
       selected: viewStage === i || (viewStage === null && i === cur),
       onClick: state === "done" ? () => setViewStage(i) : state === "todo" ? undefined : () => setViewStage(null),
       disabled: state === "todo",
-      checks: checklist[i],
     };
   });
+  // stage whose checks show on Claim details: the current one (a closed claim: Settlement)
+  const checkStage = Math.min(c.lifecycle.step, LIFECYCLE.length - 1);
 
   // every Phase 2B action = a change to the claim's work record + a timeline event
   const logWork = (event, detail, change = (w) => w, extra = {}) =>
@@ -2142,6 +2145,7 @@ function ClaimPage() {
             journey={journey}
             index={viewStage}
             label={LIFECYCLE[viewStage].label}
+            checks={checklist[viewStage]}
             documents={documents}
             timeline={timeline}
             onBack={() => setViewStage(null)}
@@ -2205,6 +2209,7 @@ function ClaimPage() {
             {/* ===== Claim details – the whole claim, section by section ===== */}
             {tab === "details" && (
               <div className="flex flex-col gap-3 p-3">
+                {!th && !tl && <WorkflowChecks label={LIFECYCLE[checkStage].label} checks={checklist[checkStage]} />}
                 {variance?.alert && (
                   <div>
                     <VarianceBanner v={variance} reserve={c.reserve} pending={reservePending} canRevise={editMode} onRevise={() => setWorkDialog("reserve")} />
